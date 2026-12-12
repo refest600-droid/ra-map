@@ -1,4 +1,4 @@
-name: RA-MAP CI
+name: RA-MAP Polyglot Build
 
 on:
   push:
@@ -7,13 +7,20 @@ on:
     branches: [ main ]
 
 jobs:
-  verify:
+  build-and-verify:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: Check Python syntax
-        run: python3 -m py_compile backend/server.py
+      - name: Compile and run C++ engine
+        run: g++ -std=c++17 -O2 engine/cpp/telemetry_engine.cpp -o /tmp/telemetry_engine && /tmp/telemetry_engine
 
-      - name: Build C++ telemetry engine
-        run: g++ -std=c++17 -O2 engine/cpp/filter.cpp -o /tmp/ra_filter && /tmp/ra_filter
+      - name: Setup Java and compile TelemetryAggregator
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - run: javac engine/java/TelemetryAggregator.java -d /tmp && java -cp /tmp TelemetryAggregator
+
+      - name: Check JavaScript syntax
+        run: node --check frontend/ra-map.js
