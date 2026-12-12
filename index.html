@@ -72,4 +72,676 @@
       background: rgba(15, 23, 42, 0.72); border: 1px solid rgba(148, 163, 184, 0.12);
     }
     .feed-item a { color: var(--accent); text-decoration: none; font-weight: 500; }
-    .feed-item a:hover
+    .feed-item a:hover { text-decoration: underline; }
+    .feed-meta { font-size: 10px; color: var(--muted); white-space: nowrap; }
+    .preview-card {
+      position: fixed; right: 12px; top: 12px; z-index: 10; width: 265px;
+      background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+      padding: 10px; display: none; backdrop-filter: blur(8px);
+    }
+    .preview-card.open { display: block; }
+    .preview-card h4 { font-size: 13px; margin-bottom: 4px; color: var(--accent); }
+    .preview-card p { font-size: 11px; color: var(--muted); margin-bottom: 8px; }
+    .preview-sim {
+      height: 115px; border-radius: 6px;
+      background: repeating-linear-gradient(45deg, #0b1322, #0b1322 10px, #162338 10px, #162338 20px);
+      display: flex; align-items: center; justify-content: center; text-align: center;
+      padding: 8px; font-size: 11px; color: #7dd3fc; border: 1px solid var(--border);
+    }
+    #footer-bar {
+      position: fixed; bottom: 0; left: 0; right: 0; height: 28px; z-index: 10;
+      background: rgba(5, 9, 17, 0.94); border-top: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 0 12px; font-size: 11px; color: var(--muted);
+    }
+    #footer-bar a { color: var(--accent); text-decoration: none; }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+
+  <aside id="hud">
+    <div class="hud-header">
+      <span class="brand">RA-MAP // GLOBAL OSINT</span>
+      <span id="aoi-status" class="status-pill">FULL WORLD · NO KEY</span>
+    </div>
+    <div class="toolbar">
+      <button id="btn-world" type="button">Full World</button>
+      <button id="btn-all-on" type="button">All Layers</button>
+      <button id="btn-share" type="button">Copy Link</button>
+    </div>
+
+    <div id="layer-list" class="layer-list"></div>
+
+    <div id="panel-wind" class="sub-controls">
+      <label>Wind Vector Scale: <span id="wind-val">1.0x</span></label>
+      <input id="wind-scale" type="range" min="0.2" max="3" step="0.1" value="1" />
+    </div>
+
+    <div id="panel-rain" class="sub-controls">
+      <label>Radar Opacity: <span id="rain-val">65%</span></label>
+      <input id="rain-opacity" type="range" min="0" max="1" step="0.05" value="0.65" />
+    </div>
+
+    <div id="panel-news" class="feed-box">
+      <div class="feed-title">Live OSINT &amp; Telemetry Feeds</div>
+      <div id="news-items"></div>
+    </div>
+  </aside>
+
+  <div id="preview-card" class="preview-card">
+    <h4 id="preview-title">Camera Feed</h4>
+    <p id="preview-meta">Global Node</p>
+    <div id="preview-box" class="preview-sim">SELECT A CCTV NODE OR ENABLE PREVIEWS</div>
+  </div>
+
+  <footer id="footer-bar">
+    <span>Global Coverage: All Continents · No API Key Required</span>
+    <span>DNS: <a href="https://freedns.afraid.org/" rel="noopener noreferrer">Free DNS</a></span>
+  </footer>
+
+  <script>
+    const LAYER_DEFS = [
+      { key: 'maritime', label: 'Maritime Vessels', color: '#38bdf8', type: 'circle' },
+      { key: 'satellites', label: 'Orbital Satellites', color: '#a855f7', type: 'circle' },
+      { key: 'cctv', label: 'CCTV Nodes', color: '#f97316', type: 'circle' },
+      { key: 'cctv_previews', label: 'CCTV Previews', color: '#fb923c', type: 'toggle-only' },
+      { key: 'live_news', label: 'Live News Feed', color: '#f43f5e', type: 'toggle-only' },
+      { key: 'earthquakes', label: 'Seismic / Earthquakes', color: '#eab308', type: 'circle' },
+      { key: 'global_incidents', label: 'Global Incidents', color: '#ef4444', type: 'circle' },
+      { key: 'day_night', label: 'Day / Night Terminator', color: '#64748b', type: 'fill' },
+      { key: 'cables', label: 'Subsea Cables', color: '#06b6d4', type: 'line' },
+      { key: 'sdk_sea', label: 'SDK Sea Telemetry', color: '#0ea5e9', type: 'circle' },
+      { key: 'sdk_air', label: 'SDK Air Telemetry', color: '#22c55e', type: 'circle' },
+      { key: 'sdk_naval', label: 'SDK Naval Tracks', color: '#ec4899', type: 'circle' },
+      { key: 'wind_controls', label: 'Wind Controls', color: '#2dd4bf', type: 'line' },
+      { key: 'rain_controls', label: 'Rain Radar Controls', color: '#60a5fa', type: 'raster' }
+    ];
+
+    const VALID_KEYS = new Set(LAYER_DEFS.map(d => d.key));
+    const state = Object.fromEntries(LAYER_DEFS.map(d => [d.key, false]));
+    const counts = { maritime: 6, earthquakes: 4, satellites: 5 };
+
+    function parseQueryLayers() {
+      const params = new URLSearchParams(window.location.search);
+      const raw = params.get('layers');
+      if (!raw) {
+        ['earthquakes', 'satellites', 'maritime', 'cables', 'day_night', 'global_incidents', 'live_news'].forEach(k => {
+          state[k] = true;
+        });
+        return;
+      }
+      const requested = raw.split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+      for (const key of requested) {
+        if (VALID_KEYS.has(key)) {
+          state[key] = true;
+        }
+      }
+    }
+
+    function syncUrlQuery() {
+      const active = LAYER_DEFS.filter(d => state[d.key]).map(d => d.key);
+      const url = new URL(window.location.href);
+      if (active.length) {
+        url.searchParams.set('layers', active.join(','));
+      } else {
+        url.searchParams.delete('layers');
+      }
+      window.history.replaceState({}, '', url.toString());
+    }
+
+    parseQueryLayers();
+
+    const map = new maplibregl.Map({
+      container: 'map',
+      style: {
+        version: 8,
+        sources: {},
+        layers: [
+          {
+            id: 'ocean-backdrop',
+            type: 'background',
+            paint: { 'background-color': '#07111f' }
+          }
+        ]
+      },
+      center: [0, 20],
+      zoom: 1.15,
+      minZoom: 0.5,
+      maxZoom: 12,
+      pitch: 0,
+      bearing: 0,
+      renderWorldCopies: true
+    });
+
+    function buildGraticuleGeoJSON() {
+      const features = [];
+      for (let lon = -180; lon <= 180; lon += 30) {
+        features.push({
+          type: 'Feature',
+          geometry: { type: 'LineString', coordinates: [[lon, -85], [lon, 85]] },
+          properties: { label: `${lon}°` }
+        });
+      }
+      for (let lat = -60; lat <= 60; lat += 30) {
+        features.push({
+          type: 'Feature',
+          geometry: { type: 'LineString', coordinates: [[-180, lat], [180, lat]] },
+          properties: { label: `${lat}°` }
+        });
+      }
+      return { type: 'FeatureCollection', features };
+    }
+
+    function buildSolarNightGeoJSON(date = new Date()) {
+      const startOfYear = new Date(Date.UTC(date.getUTCFullYear(), 0, 1));
+      const dayOfYear = Math.floor((date - startOfYear) / 86400000) + 1;
+      const declRad = (23.44 * Math.PI / 180) * Math.sin((2 * Math.PI / 365) * (dayOfYear - 81));
+      const utcHours = date.getUTCHours() + date.getUTCMinutes() / 60 + date.getUTCSeconds() / 3600;
+      const subsolarLon = -((utcHours - 12) * 15);
+
+      const nightCoords = [];
+      for (let lon = -180; lon <= 180; lon += 4) {
+        const ha = ((lon - subsolarLon) * Math.PI) / 180;
+        let latDeg = (Math.atan(-Math.cos(ha) / Math.tan(declRad)) * 180) / Math.PI;
+        if (Math.abs(declRad) < 0.01) latDeg = 0;
+        const clampedLat = Math.max(-85, Math.min(85, latDeg));
+        nightCoords.push([lon, clampedLat]);
+      }
+
+      const poleLat = declRad >= 0 ? -85 : 85;
+      const poly = [
+        ...nightCoords,
+        [180, poleLat],
+        [-180, poleLat],
+        nightCoords[0]
+      ];
+
+      return {
+        type: 'FeatureCollection',
+        features: [
+          {
+            type: 'Feature',
+            geometry: { type: 'Polygon', coordinates: [poly] },
+            properties: { title: 'Solar Night Shadow' }
+          }
+        ]
+      };
+    }
+
+    function buildSeedGeoJSON() {
+      return {
+        maritime: {
+          type: 'FeatureCollection',
+          features: [
+            { type: 'Feature', geometry: { type: 'Point', coordinates: [56.2, 26.5] }, properties: { title: 'Strait of Hormuz Tanker Corridor' } },
+            { type: 'Feature', geometry: { type: 'Point', coordinates: [103.8, 1.25] }, properties: { title: 'Singapore Strait Traffic Lane' } },
+            { type: 'Feature', geometry: { type: 'Point', coordinates: [32.35, 30.0] }, properties: { title: 'Suez Canal Northern Approach' } },
+            { type: 'Feature', geometry: { type: 'Point', coordinates: [-5.5, 35.9] }, properties: { title: 'Strait of Gibraltar Vessel Lane' } },
+            { type: 'Feature', geometry: { type: 'Point', coordinates: [139.75, 35.55] }, properties: { title: 'Tokyo Bay Maritime Hub' } },
+            { type: 'Feature', geometry: { type: 'Point', coordinates: [-74.02, 40.68] }, properties: { title: 'New York Harbor Approach' } }
+          ]
+        },
+        satellites: {
+          type: 'FeatureCollection',
+          features: [
+            { type: 'Feature', geometry: { type: 'Point', coordinates: [29.0, 41.0] }, properties: { title: 'ISS (ZARYA) · LEO Track' } },
+            { type: 'Feature', geometry: { type: 'Point', coordinates: [-77.0, 38.9] }, properties: { title: 'NOAA-20 · Polar Met/EO' } },
+            { type: 'Feature', geometry: { type: 'Point', coordinates: [139.7, 35.6] }, properties: { title: 'ALOS-4 · SAR Observation' } },
+            { type: 'Feature', geometry: { type: 'Point', coordinates: [2.35, 48.85] }, properties: { title: 'SENTINEL-2A · Multispectral' } },
+            { type: 'Feature', geometry: { type: 'Point', coordinates: [151.2, -33.86] }, properties: { title: 'OPTUS-D1 · Comms Track' } }
+          ]
+        },
+        cctv: {
+          type: 'FeatureCollection',
+          features: [
+            { type: 'Feature', geometry: { type: 'Point', coordinates: [28.9784, 41.0082] }, properties: { title: 'Bosphorus Bridge Cam #01', region: 'Istanbul' } },
+            { type: 'Feature', geometry: { type: 'Point', coordinates: [-0.1276, 51.5072] }, properties: { title: 'Westminster Junction Cam #07', region: 'London' } },
+            { type: 'Feature', geometry: { type: 'Point', coordinates: [139.6917, 35.6895] }, properties: { title: 'Shinjuku Crossing Cam #12', region: 'Tokyo' } },
+            { type: 'Feature', geometry: { type: 'Point', coordinates: [-73.9857, 40.7484] }, properties: { title: 'Midtown Avenue Cam #04', region: 'New York' } },
+            { type: 'Feature', geometry: { type: 'Point', coordinates: [55.2708, 25.2048] }, properties: { title: 'Sheikh Zayed Corridor Cam #03', region: 'Dubai' } }
+          ]
+        },
+        earthquakes: {
+          type: 'FeatureCollection',
+          features: [
+            { type: 'Feature', geometry: { type: 'Point', coordinates: [142.3, 38.1] }, properties: { title: 'M4.9 Japan Trench' } },
+            { type: 'Feature', geometry: { type: 'Point', coordinates: [-70.6, -33.4] }, properties: { title: 'M5.2 Andean Subduction Zone' } },
+            { type: 'Feature', geometry: { type: 'Point', coordinates: [27.0, 37.8] }, properties: { title: 'M4.3 Aegean Seismic Zone' } },
+            { type: 'Feature', geometry: { type: 'Point', coordinates: [-155.3, 19.4] }, properties: { title: 'M4.1 Hawaii Rift' } }
+          ]
+        },
+        global_incidents: {
+          type: 'FeatureCollection',
+          features: [
+            { type: 'Feature', geometry: { type: 'Point', coordinates: [36.2, 33.5] }, properties: { title: 'Levant Situational Watchpoint' } },
+            { type: 'Feature', geometry: { type: 'Point', coordinates: [121.5, 25.0] }, properties: { title: 'Taiwan Strait Air/Sea Monitor' } },
+            { type: 'Feature', geometry: { type: 'Point', coordinates: [30.52, 50.45] }, properties: { title: 'Eastern Europe Infrastructure Alert' } },
+            { type: 'Feature', geometry: { type: 'Point', coordinates: [44.4, 12.6] }, properties: { title: 'Red Sea / Bab el-Mandeb Maritime Alert' } }
+          ]
+        },
+        day_night: buildSolarNightGeoJSON(new Date()),
+        cables: {
+          type: 'FeatureCollection',
+          features: [
+            {
+              type: 'Feature',
+              geometry: {
+                type: 'LineString',
+                coordinates: [[-74.0, 40.7], [-30.0, 45.0], [-9.1, 38.7], [10.0, 36.8], [32.3, 30.0], [55.0, 25.0], [103.8, 1.3], [139.7, 35.6]]
+              },
+              properties: { title: 'Transatlantic & Eurasia Subsea Trunk' }
+            },
+            {
+              type: 'Feature',
+              geometry: {
+                type: 'LineString',
+                coordinates: [[-122.4, 37.7], [-160.0, 21.3], [139.7, 35.6], [121.5, 25.0], [151.2, -33.8]]
+              },
+              properties: { title: 'Trans-Pacific Subsea Cable System' }
+            },
+            {
+              type: 'Feature',
+              geometry: {
+                type: 'LineString',
+                coordinates: [[-43.2, -22.9], [-17.4, 14.7], [-9.1, 38.7]]
+              },
+              properties: { title: 'South Atlantic Subsea Link' }
+            }
+          ]
+        },
+        sdk_sea: {
+          type: 'FeatureCollection',
+          features: [
+            { type: 'Feature', geometry: { type: 'Point', coordinates: [14.5, 40.8] }, properties: { title: 'Tyrrhenian SDK Sea Node' } },
+            { type: 'Feature', geometry: { type: 'Point', coordinates: [-80.1, 25.7] }, properties: { title: 'Florida Straits SDK Sea Node' } },
+            { type: 'Feature', geometry: { type: 'Point', coordinates: [120.2, 22.6] }, properties: { title: 'Luzon Strait SDK Sea Node' } }
+          ]
+        },
+        sdk_air: {
+          type: 'FeatureCollection',
+          features: [
+            { type: 'Feature', geometry: { type: 'Point', coordinates: [8.5, 50.1] }, properties: { title: 'Central Europe Air Corridor' } },
+            { type: 'Feature', geometry: { type: 'Point', coordinates: [-87.6, 41.8] }, properties: { title: 'North American Air Corridor' } },
+            { type: 'Feature', geometry: { type: 'Point', coordinates: [100.5, 13.75] }, properties: { title: 'Southeast Asia Air Corridor' } }
+          ]
+        },
+        sdk_naval: {
+          type: 'FeatureCollection',
+          features: [
+            { type: 'Feature', geometry: { type: 'Point', coordinates: [43.3, 12.6] }, properties: { title: 'Bab el-Mandeb Naval Sector' } },
+            { type: 'Feature', geometry: { type: 'Point', coordinates: [114.1, 22.3] }, properties: { title: 'South China Sea Naval Sector' } },
+            { type: 'Feature', geometry: { type: 'Point', coordinates: [18.4, 35.9] }, properties: { title: 'Central Mediterranean Naval Sector' } }
+          ]
+        },
+        wind_controls: {
+          type: 'FeatureCollection',
+          features: [
+            {
+              type: 'Feature',
+              geometry: { type: 'LineString', coordinates: [[-65, 38], [-40, 42], [-15, 39], [10, 41]] },
+              properties: { title: 'North Atlantic Jet Stream' }
+            },
+            {
+              type: 'Feature',
+              geometry: { type: 'LineString', coordinates: [[-170, 22], [-145, 25], [-120, 22]] },
+              properties: { title: 'Pacific Trade Flow' }
+            },
+            {
+              type: 'Feature',
+              geometry: { type: 'LineString', coordinates: [[55, -15], [80, -18], [105, -14]] },
+              properties: { title: 'Indian Ocean Monsoon Flow' }
+            }
+          ]
+        }
+      };
+    }
+
+    function renderFeedList() {
+      const newsEl = document.getElementById('news-items');
+      const items = [
+        {
+          title: 'Global Maritime & Chokepoint Digest',
+          href: 'https://www.marinetraffic.com/',
+          meta: `${counts.maritime} lanes`,
+          layerKey: 'maritime',
+          center: [56.2, 26.5],
+          zoom: 3.2
+        },
+        {
+          title: 'USGS Latest Global Earthquakes',
+          href: 'https://earthquake.usgs.gov/earthquakes/map/',
+          meta: `${counts.earthquakes} events`,
+          layerKey: 'earthquakes',
+          center: [142.3, 38.1],
+          zoom: 2.5
+        },
+        {
+          title: 'CelesTrak Orbital Elements',
+          href: 'https://celestrak.org/NORAD/elements/',
+          meta: `${counts.satellites} sats`,
+          layerKey: 'satellites',
+          center: [0, 25],
+          zoom: 1.5
+        }
+      ];
+
+      newsEl.innerHTML = '';
+      for (const item of items) {
+        const row = document.createElement('div');
+        row.className = 'feed-item';
+        const link = document.createElement('a');
+        link.href = item.href;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.textContent = item.title;
+        link.addEventListener('click', () => {
+          state[item.layerKey] = true;
+          renderControls();
+          applyLayerVisibility();
+          map.easeTo({ center: item.center, zoom: item.zoom, pitch: 0, bearing: 0 });
+        });
+
+        const meta = document.createElement('span');
+        meta.className = 'feed-meta';
+        meta.textContent = item.meta;
+
+        row.appendChild(link);
+        row.appendChild(meta);
+        newsEl.appendChild(row);
+      }
+    }
+
+    async function loadWorldCountries() {
+      const urls = [
+        'https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json',
+        'https://unpkg.com/world-atlas@2.0.2/countries-110m.json'
+      ];
+      for (const url of urls) {
+        try {
+          const res = await fetch(url);
+          if (!res.ok) continue;
+          const topo = await res.json();
+          const countriesObj = topo.objects?.countries;
+          if (!countriesObj || typeof topojson === 'undefined') continue;
+          const geojson = topojson.feature(topo, countriesObj);
+          if (map.getSource('world-countries')) {
+            map.getSource('world-countries').setData(geojson);
+          } else {
+            map.addSource('world-countries', { type: 'geojson', data: geojson });
+            map.addLayer({
+              id: 'world-countries-fill',
+              type: 'fill',
+              source: 'world-countries',
+              paint: {
+                'fill-color': '#132238',
+                'fill-opacity': 0.95
+              }
+            });
+            map.addLayer({
+              id: 'world-countries-outline',
+              type: 'line',
+              source: 'world-countries',
+              paint: {
+                'line-color': '#38bdf8',
+                'line-width': 0.75,
+                'line-opacity': 0.55
+              }
+            });
+          }
+          return;
+        } catch (_) {}
+      }
+    }
+
+    async function loadLiveFeeds(seed) {
+      try {
+        const eqRes = await fetch('https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_day.geojson');
+        if (eqRes.ok) {
+          const eqData = await eqRes.json();
+          if (Array.isArray(eqData.features) && eqData.features.length) {
+            const sliced = eqData.features.slice(0, 200);
+            counts.earthquakes = sliced.length;
+            seed.earthquakes = {
+              type: 'FeatureCollection',
+              features: sliced.map(f => ({
+                type: 'Feature',
+                geometry: f.geometry,
+                properties: { title: f.properties?.title || 'USGS Seismic Event' }
+              }))
+            };
+            if (map.getSource('src-earthquakes')) {
+              map.getSource('src-earthquakes').setData(seed.earthquakes);
+            }
+            renderFeedList();
+          }
+        }
+      } catch (_) {}
+
+      try {
+        const rvRes = await fetch('https://api.rainviewer.com/public/weather-maps.json');
+        if (rvRes.ok) {
+          const rvData = await rvRes.json();
+          const host = rvData?.host || 'https://tilecache.rainviewer.com';
+          const latest = rvData?.radar?.past?.slice(-1)?.[0]?.path;
+          if (latest && map.getSource('src-rain_controls')) {
+            map.getSource('src-rain_controls').setTiles([`${host}${latest}/256/{z}/{x}/{y}/2/1_1.png`]);
+          }
+        }
+      } catch (_) {}
+
+      try {
+        if (typeof satellite !== 'undefined') {
+          const satRes = await fetch('https://celestrak.org/NORAD/elements/gp.php?GROUP=STATIONS&FORMAT=JSON');
+          if (satRes.ok) {
+            const gpList = await satRes.json();
+            if (Array.isArray(gpList) && gpList.length) {
+              const now = new Date();
+              const gmst = satellite.gstime(now);
+              const features = [];
+              for (const item of gpList.slice(0, 35)) {
+                try {
+                  const omm = {
+                    OBJECT_NAME: item.OBJECT_NAME,
+                    OBJECT_ID: item.OBJECT_ID,
+                    EPOCH: item.EPOCH,
+                    MEAN_MOTION: Number(item.MEAN_MOTION),
+                    ECCENTRICITY: Number(item.ECCENTRICITY),
+                    INCLINATION: Number(item.INCLINATION),
+                    RA_OF_ASC_NODE: Number(item.RA_OF_ASC_NODE),
+                    ARG_OF_PERICENTER: Number(item.ARG_OF_PERICENTER),
+                    MEAN_ANOMALY: Number(item.MEAN_ANOMALY),
+                    BSTAR: Number(item.BSTAR || 0),
+                    MEAN_MOTION_DOT: Number(item.MEAN_MOTION_DOT || 0),
+                    MEAN_MOTION_DDOT: Number(item.MEAN_MOTION_DDOT || 0)
+                  };
+                  const satrec = satellite.json2satrec(omm);
+                  const pv = satellite.propagate(satrec, now);
+                  if (pv.position && typeof pv.position.x === 'number') {
+                    const geo = satellite.eciGeodetic(pv.position, gmst);
+                    const lon = satellite.degreesLong(geo.longitude);
+                    const lat = satellite.degreesLat(geo.latitude);
+                    if (Number.isFinite(lon) && Number.isFinite(lat)) {
+                      features.push({
+                        type: 'Feature',
+                        geometry: { type: 'Point', coordinates: [lon, lat] },
+                        properties: { title: `${item.OBJECT_NAME} · Alt ${Math.round(geo.height)} km` }
+                      });
+                    }
+                  }
+                } catch (_) {}
+              }
+              if (features.length && map.getSource('src-satellites')) {
+                counts.satellites = features.length;
+                map.getSource('src-satellites').setData({ type: 'FeatureCollection', features });
+                renderFeedList();
+              }
+            }
+          }
+        }
+      } catch (_) {}
+    }
+
+    function applyLayerVisibility() {
+      for (const def of LAYER_DEFS) {
+        const vis = state[def.key] ? 'visible' : 'none';
+        const layerId = `lyr-${def.key}`;
+        if (map.getLayer(layerId)) {
+          map.setLayoutProperty(layerId, 'visibility', vis);
+        }
+        const row = document.getElementById(`row-${def.key}`);
+        if (row) row.classList.toggle('active', Boolean(state[def.key]));
+      }
+      document.getElementById('panel-wind').classList.toggle('open', Boolean(state.wind_controls));
+      document.getElementById('panel-rain').classList.toggle('open', Boolean(state.rain_controls));
+      document.getElementById('panel-news').style.display = state.live_news ? 'block' : 'none';
+      document.getElementById('preview-card').classList.toggle('open', Boolean(state.cctv_previews));
+      syncUrlQuery();
+    }
+
+    function renderControls() {
+      const listEl = document.getElementById('layer-list');
+      listEl.innerHTML = '';
+      for (const def of LAYER_DEFS) {
+        const row = document.createElement('div');
+        row.id = `row-${def.key}`;
+        row.className = `layer-row ${state[def.key] ? 'active' : ''}`;
+        row.innerHTML = `
+          <span class="layer-left">
+            <span class="dot" style="background:${def.color}"></span>
+            <span>${def.label}</span>
+          </span>
+          <span>${state[def.key] ? 'ON' : 'OFF'}</span>
+        `;
+        row.addEventListener('click', () => {
+          state[def.key] = !state[def.key];
+          row.lastElementChild.textContent = state[def.key] ? 'ON' : 'OFF';
+          applyLayerVisibility();
+        });
+        listEl.appendChild(row);
+      }
+
+      renderFeedList();
+    }
+
+    map.on('load', async () => {
+      const seed = buildSeedGeoJSON();
+
+      map.addSource('graticule', { type: 'geojson', data: buildGraticuleGeoJSON() });
+      map.addLayer({
+        id: 'graticule-lines',
+        type: 'line',
+        source: 'graticule',
+        paint: {
+          'line-color': '#334155',
+          'line-width': 0.5,
+          'line-opacity': 0.45
+        }
+      });
+
+      await loadWorldCountries();
+
+      for (const def of LAYER_DEFS) {
+        if (def.type === 'toggle-only') continue;
+        if (def.type === 'raster') {
+          map.addSource(`src-${def.key}`, {
+            type: 'raster',
+            tiles: ['https://tilecache.rainviewer.com/v2/radar/nowcast/256/{z}/{x}/{y}/2/1_1.png'],
+            tileSize: 256
+          });
+          map.addLayer({
+            id: `lyr-${def.key}`,
+            type: 'raster',
+            source: `src-${def.key}`,
+            paint: { 'raster-opacity': 0.65 },
+            layout: { visibility: state[def.key] ? 'visible' : 'none' }
+          });
+        } else if (def.type === 'line') {
+          map.addSource(`src-${def.key}`, { type: 'geojson', data: seed[def.key] });
+          map.addLayer({
+            id: `lyr-${def.key}`,
+            type: 'line',
+            source: `src-${def.key}`,
+            paint: { 'line-color': def.color, 'line-width': 2.2 },
+            layout: { visibility: state[def.key] ? 'visible' : 'none' }
+          });
+        } else if (def.type === 'fill') {
+          map.addSource(`src-${def.key}`, { type: 'geojson', data: seed[def.key] });
+          map.addLayer({
+            id: `lyr-${def.key}`,
+            type: 'fill',
+            source: `src-${def.key}`,
+            paint: { 'fill-color': def.color, 'fill-opacity': 0.24 },
+            layout: { visibility: state[def.key] ? 'visible' : 'none' }
+          });
+        } else {
+          map.addSource(`src-${def.key}`, { type: 'geojson', data: seed[def.key] });
+          map.addLayer({
+            id: `lyr-${def.key}`,
+            type: 'circle',
+            source: `src-${def.key}`,
+            paint: {
+              'circle-radius': 5.5,
+              'circle-color': def.color,
+              'circle-stroke-width': 1.25,
+              'circle-stroke-color': '#050911'
+            },
+            layout: { visibility: state[def.key] ? 'visible' : 'none' }
+          });
+        }
+      }
+
+      map.on('click', 'lyr-cctv', (e) => {
+        const feat = e.features?.[0];
+        if (!feat) return;
+        state.cctv_previews = true;
+        document.getElementById('preview-title').textContent = feat.properties?.title || 'CCTV Node';
+        document.getElementById('preview-meta').textContent = `${feat.properties?.region || 'Global'} · ${feat.geometry.coordinates.map(n => Number(n).toFixed(2)).join(', ')}`;
+        document.getElementById('preview-box').textContent = `ACTIVE TELEMETRY · ${feat.properties?.title || 'NODE'}`;
+        applyLayerVisibility();
+      });
+
+      renderControls();
+      applyLayerVisibility();
+      loadLiveFeeds(seed);
+
+      setInterval(() => {
+        if (map.getSource('src-day_night')) {
+          map.getSource('src-day_night').setData(buildSolarNightGeoJSON(new Date()));
+        }
+      }, 60000);
+    });
+
+    document.getElementById('btn-world').addEventListener('click', () => {
+      map.easeTo({ center: [0, 20], zoom: 1.15, pitch: 0, bearing: 0 });
+    });
+
+    document.getElementById('btn-all-on').addEventListener('click', () => {
+      for (const def of LAYER_DEFS) state[def.key] = true;
+      renderControls();
+      applyLayerVisibility();
+    });
+
+    document.getElementById('btn-share').addEventListener('click', () => {
+      syncUrlQuery();
+      navigator.clipboard?.writeText(window.location.href).catch(() => {});
+    });
+
+    document.getElementById('wind-scale').addEventListener('input', (e) => {
+      const val = Number(e.target.value);
+      document.getElementById('wind-val').textContent = `${val.toFixed(1)}x`;
+      if (map.getLayer('lyr-wind_controls')) {
+        map.setPaintProperty('lyr-wind_controls', 'line-width', 2 * val);
+      }
+    });
+
+    document.getElementById('rain-opacity').addEventListener('input', (e) => {
+      const val = Number(e.target.value);
+      document.getElementById('rain-val').textContent = `${Math.round(val * 100)}%`;
+      if (map.getLayer('lyr-rain_controls')) {
+        map.setPaintProperty('lyr-rain_controls', 'raster-opacity', val);
+      }
+    });
+  </script>
+</body>
+</html>
