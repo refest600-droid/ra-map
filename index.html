@@ -3,241 +3,498 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>RA-MAP 3D // OSIRISAI INTEGRAL OSINT GLOBE</title>
-  <script src="https://cdn.jsdelivr.net/npm/topojson-client@3.1.0/dist/topojson-client.min.js"></script>
+  <title>RA-MAP PRO // MAPLIBRE & OSIRIS-GRADE LIVE TELEMETRY</title>
+  <link href="https://unpkg.com/maplibre-gl@5.1.0/dist/maplibre-gl.css" rel="stylesheet" />
+  <script src="https://unpkg.com/maplibre-gl@5.1.0/dist/maplibre-gl.js"></script>
   <script src="https://unpkg.com/satellite.js@5.0.0/dist/satellite.min.js"></script>
   <style>
     :root {
-      --panel: rgba(8, 15, 29, 0.92);
-      --border: rgba(125, 211, 252, 0.25);
-      --text: #f1f5f9;
+      --panel: rgba(9, 16, 30, 0.9);
+      --panel-strong: rgba(6, 12, 24, 0.96);
+      --border: rgba(148, 163, 184, 0.22);
+      --border-active: rgba(56, 189, 248, 0.65);
+      --text: #f8fafc;
       --muted: #94a3b8;
       --accent: #38bdf8;
       --ok: #22c55e;
+      --warn: #f59e0b;
+      --danger: #ef4444;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    html, body {
+    html, body, #map {
       width: 100%; height: 100%;
-      background: radial-gradient(circle at 50% 45%, #0d2547 0%, #030711 78%);
+      background: #040914;
       color: var(--text);
-      font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+      font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
       overflow: hidden;
     }
-    #globe-canvas {
-      position: fixed; inset: 0; width: 100%; height: 100%;
-      cursor: grab; display: block;
+    .maplibregl-ctrl-top-right {
+      top: 14px;
+      right: 14px;
     }
-    #globe-canvas:active { cursor: grabbing; }
+    .maplibregl-ctrl-group {
+      background: var(--panel) !important;
+      border: 1px solid var(--border) !important;
+      border-radius: 10px !important;
+      overflow: hidden;
+      backdrop-filter: blur(12px);
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55) !important;
+    }
+    .maplibregl-ctrl-group button {
+      background: transparent !important;
+      color: var(--text) !important;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.16) !important;
+      width: 32px !important;
+      height: 32px !important;
+    }
+    .maplibregl-ctrl-group button:last-child { border-bottom: none !important; }
+    .maplibregl-ctrl-group button:hover {
+      background: rgba(56, 189, 248, 0.18) !important;
+    }
+    .maplibregl-ctrl-icon {
+      filter: invert(1) brightness(1.2);
+    }
+    .maplibregl-ctrl-attrib {
+      background: rgba(4, 9, 20, 0.82) !important;
+      color: var(--muted) !important;
+      font-size: 10px !important;
+      border-top-left-radius: 8px;
+    }
+    .maplibregl-ctrl-attrib a { color: var(--accent) !important; }
 
     #hud {
-      position: fixed; top: 12px; left: 12px; z-index: 10;
-      width: 342px; max-height: calc(100vh - 46px); overflow-y: auto;
-      background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
-      padding: 12px; backdrop-filter: blur(10px);
-      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.65);
+      position: fixed;
+      top: 14px;
+      left: 14px;
+      z-index: 12;
+      width: 360px;
+      max-height: calc(100vh - 28px);
+      overflow-y: auto;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 13px;
+      backdrop-filter: blur(14px);
+      box-shadow: 0 18px 46px rgba(0, 0, 0, 0.72);
     }
-    .hud-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; gap: 6px; }
-    .brand { font-weight: 700; letter-spacing: 0.08em; font-size: 13px; color: var(--accent); }
+    #hud::-webkit-scrollbar { width: 6px; }
+    #hud::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.25); border-radius: 999px; }
+
+    .hud-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .brand-group { display: flex; flex-direction: column; gap: 2px; }
+    .brand {
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      font-size: 13px;
+      color: var(--accent);
+    }
+    .sub-brand {
+      font-size: 10px;
+      color: var(--muted);
+      letter-spacing: 0.03em;
+    }
     .status-pill {
-      font-size: 10px; padding: 2px 7px; border-radius: 999px;
-      background: rgba(34, 197, 94, 0.16); color: var(--ok);
-      border: 1px solid rgba(34, 197, 94, 0.35); white-space: nowrap;
+      font-size: 10px;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: rgba(34, 197, 94, 0.14);
+      color: #86efac;
+      border: 1px solid rgba(34, 197, 94, 0.35);
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
     }
-    .toolbar { display: flex; gap: 5px; margin-bottom: 10px; flex-wrap: wrap; }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      margin-bottom: 10px;
+    }
+    .kpi-card {
+      background: rgba(15, 23, 42, 0.78);
+      border: 1px solid rgba(148, 163, 184, 0.16);
+      border-radius: 9px;
+      padding: 7px 8px;
+    }
+    .kpi-label {
+      font-size: 9.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+    }
+    .kpi-val {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text);
+      margin-top: 2px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .toolbar {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 5px;
+      margin-bottom: 10px;
+    }
     button {
-      background: rgba(15, 23, 42, 0.92); color: var(--text); border: 1px solid var(--border);
-      border-radius: 7px; padding: 5px 8px; font-size: 11px; cursor: pointer;
+      background: rgba(15, 23, 42, 0.9);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px 8px;
+      font-size: 11px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: border-color 0.15s ease, background 0.15s ease;
     }
-    button:hover { border-color: var(--accent); background: rgba(14, 116, 144, 0.28); }
-    button.active-btn { border-color: var(--accent); background: rgba(56, 189, 248, 0.24); color: #e0f2fe; }
+    button:hover {
+      border-color: var(--accent);
+      background: rgba(14, 116, 144, 0.25);
+    }
+    button.active-btn {
+      border-color: var(--border-active);
+      background: rgba(56, 189, 248, 0.22);
+      color: #e0f2fe;
+      font-weight: 600;
+    }
 
-    .source-row {
-      display: flex; align-items: center; gap: 6px; margin-bottom: 8px; font-size: 11px; color: var(--muted);
+    .control-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 8px;
+      font-size: 11px;
+      color: var(--muted);
     }
-    .source-row select {
-      flex: 1; background: rgba(15, 23, 42, 0.95); color: var(--text);
-      border: 1px solid var(--border); border-radius: 6px; padding: 4px 6px; font-size: 11px;
+    .control-row select, .control-row input[type="text"] {
+      flex: 1;
+      background: rgba(15, 23, 42, 0.95);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 5px 8px;
+      font-size: 11px;
+      outline: none;
+    }
+    .control-row select:focus, .control-row input[type="text"]:focus {
+      border-color: var(--accent);
     }
 
-    #zoom-arrows {
-      position: fixed; right: 12px; bottom: 40px; z-index: 10;
-      display: flex; flex-direction: column; align-items: center; gap: 6px;
-      background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
-      padding: 8px; backdrop-filter: blur(10px);
+    .layer-list {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 4px;
+      margin-bottom: 8px;
     }
-    .arrow-btn {
-      width: 44px; height: 32px; display: flex; align-items: center; justify-content: center;
-      font-size: 13px; font-weight: 700; border-radius: 8px;
-    }
-    .preset-btn {
-      width: 44px; height: 24px; font-size: 10px; padding: 0; border-radius: 6px;
-      color: #7dd3fc;
-    }
-    .zoom-readout { font-size: 10px; color: var(--accent); font-variant-numeric: tabular-nums; font-weight: 700; }
-
-    .layer-list { display: grid; grid-template-columns: 1fr; gap: 4px; }
     .layer-row {
-      display: flex; align-items: center; justify-content: space-between;
-      padding: 5px 8px; border-radius: 7px; background: rgba(15, 23, 42, 0.8);
-      border: 1px solid transparent; font-size: 12px; cursor: pointer; user-select: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 9px;
+      border-radius: 8px;
+      background: rgba(15, 23, 42, 0.72);
+      border: 1px solid rgba(148, 163, 184, 0.1);
+      font-size: 11.5px;
+      cursor: pointer;
+      user-select: none;
     }
-    .layer-row.active { border-color: rgba(56, 189, 248, 0.48); background: rgba(14, 116, 144, 0.24); }
+    .layer-row:hover { border-color: rgba(148, 163, 184, 0.3); }
+    .layer-row.active {
+      border-color: rgba(56, 189, 248, 0.45);
+      background: rgba(14, 116, 144, 0.22);
+    }
     .layer-left { display: flex; align-items: center; gap: 8px; }
-    .dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
-    .badge-on { font-size: 10px; font-weight: 700; color: #7dd3fc; }
-    .badge-off { font-size: 10px; color: var(--muted); }
+    .dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+    .layer-right { display: flex; align-items: center; gap: 6px; }
+    .layer-count {
+      font-size: 10px;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+    .badge-on { font-size: 9.5px; font-weight: 700; color: #7dd3fc; }
+    .badge-off { font-size: 9.5px; color: var(--muted); }
 
     .sub-controls {
-      margin: 6px 0 8px; padding: 8px; border-radius: 8px;
-      background: rgba(15, 23, 42, 0.92); border: 1px solid var(--border);
-      font-size: 12px; display: none;
+      margin: 6px 0 8px;
+      padding: 8px 10px;
+      border-radius: 9px;
+      background: rgba(15, 23, 42, 0.9);
+      border: 1px solid var(--border);
+      font-size: 11.5px;
+      display: none;
     }
     .sub-controls.open { display: block; }
-    .sub-controls label { display: block; margin-bottom: 6px; color: var(--muted); }
+    .sub-controls label { display: block; margin-bottom: 5px; color: var(--muted); }
     .sub-controls input[type="range"] { width: 100%; accent-color: var(--accent); }
 
-    .feed-box { margin-top: 10px; border-top: 1px solid var(--border); padding-top: 8px; }
-    .feed-title { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin-bottom: 6px; }
+    .section-box {
+      margin-top: 10px;
+      border-top: 1px solid var(--border);
+      padding-top: 9px;
+    }
+    .section-title {
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+      color: var(--muted);
+      margin-bottom: 6px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
     .feed-item {
-      display: flex; align-items: center; justify-content: space-between; gap: 8px;
-      font-size: 12px; padding: 6px 8px; margin-bottom: 4px; border-radius: 7px;
-      background: rgba(15, 23, 42, 0.82); border: 1px solid rgba(148, 163, 184, 0.16);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 11.5px;
+      padding: 6px 8px;
+      margin-bottom: 4px;
+      border-radius: 8px;
+      background: rgba(15, 23, 42, 0.78);
+      border: 1px solid rgba(148, 163, 184, 0.14);
       cursor: pointer;
     }
-    .feed-item:hover { border-color: rgba(56, 189, 248, 0.45); }
-    .feed-label { color: var(--accent); font-weight: 500; }
-    .feed-meta { font-size: 10px; color: #86efac; white-space: nowrap; font-variant-numeric: tabular-nums; font-weight: 600; }
+    .feed-item:hover { border-color: var(--accent); }
+    .feed-label { color: #e2e8f0; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .feed-meta { font-size: 10px; color: #86efac; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
 
-    .inspector-card {
-      position: fixed; right: 12px; top: 12px; z-index: 10; width: 332px;
-      background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
-      padding: 11px; display: none; backdrop-filter: blur(10px);
-      box-shadow: 0 14px 34px rgba(0, 0, 0, 0.65);
+    .stack-tabs { display: flex; gap: 4px; margin-bottom: 6px; flex-wrap: wrap; }
+    .stack-tab { padding: 4px 8px; font-size: 10px; }
+    pre.stack-code {
+      background: var(--panel-strong);
+      border: 1px solid rgba(148, 163, 184, 0.2);
+      border-radius: 8px;
+      padding: 8px;
+      font-size: 10px;
+      line-height: 1.42;
+      color: #cbd5e1;
+      overflow-x: auto;
+      max-height: 165px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      white-space: pre;
     }
-    .inspector-card.open { display: block; }
-    .inspector-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
-    .inspector-card h4 { font-size: 13px; margin-bottom: 3px; color: var(--accent); }
-    .inspector-card p { font-size: 11px; color: var(--muted); margin-bottom: 8px; }
-    .inspector-box {
-      min-height: 152px; border-radius: 8px; background: rgba(7, 17, 34, 0.95);
-      display: flex; flex-direction: column; align-items: center; justify-content: center;
-      text-align: center; padding: 8px; font-size: 11px; color: #bae6fd;
-      border: 1px solid rgba(125, 211, 252, 0.18); gap: 6px; overflow: hidden;
+
+    #inspector-card {
+      position: fixed;
+      right: 14px;
+      bottom: 46px;
+      z-index: 12;
+      width: 344px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 12px;
+      display: none;
+      backdrop-filter: blur(14px);
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.7);
     }
-    .player-stage {
-      position: relative; width: 100%; height: 132px; border-radius: 6px;
-      overflow: hidden; background: #020813; border: 1px solid rgba(56, 189, 248, 0.25);
+    #inspector-card.open { display: block; }
+    .inspector-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 8px;
+      margin-bottom: 8px;
     }
-    .player-stage canvas { width: 100%; height: 100%; display: block; }
-    .player-badge {
-      position: absolute; top: 6px; left: 6px;
-      background: rgba(239, 68, 68, 0.88); color: #fff; font-size: 9px; font-weight: 700;
-      padding: 2px 6px; border-radius: 4px; letter-spacing: 0.05em;
+    #inspector-title { font-size: 13px; font-weight: 700; color: var(--accent); margin-bottom: 2px; }
+    #inspector-meta { font-size: 10.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .inspector-stage {
+      position: relative;
+      width: 100%;
+      height: 124px;
+      border-radius: 8px;
+      overflow: hidden;
+      background: #020813;
+      border: 1px solid rgba(56, 189, 248, 0.24);
+      margin-bottom: 8px;
     }
-    .player-controls {
-      width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 6px;
+    .inspector-stage canvas { width: 100%; height: 100%; display: block; }
+    .live-pill {
+      position: absolute;
+      top: 7px;
+      left: 7px;
+      background: rgba(239, 68, 68, 0.9);
+      color: #fff;
+      font-size: 9px;
+      font-weight: 700;
+      padding: 2px 6px;
+      border-radius: 5px;
+      letter-spacing: 0.05em;
+    }
+    .inspector-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 10.5px;
+      color: #cbd5e1;
     }
     .inspector-link {
-      display: inline-block; margin-top: 2px; color: #38bdf8; font-size: 11px; text-decoration: none;
+      color: var(--accent);
+      text-decoration: none;
+      font-size: 11px;
+      font-weight: 600;
     }
     .inspector-link:hover { text-decoration: underline; }
-    .cam-list { margin-top: 8px; display: flex; flex-direction: column; gap: 4px; max-height: 140px; overflow-y: auto; }
+    .cam-list {
+      margin-top: 8px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 4px;
+      max-height: 112px;
+      overflow-y: auto;
+    }
     .cam-btn {
-      width: 100%; text-align: left; padding: 5px 7px; font-size: 11px;
-      background: rgba(15, 23, 42, 0.85); border: 1px solid rgba(148, 163, 184, 0.16);
+      text-align: left;
+      padding: 5px 7px;
+      font-size: 10.5px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
-
-    #footer-bar {
-      position: fixed; bottom: 0; left: 0; right: 0; height: 28px; z-index: 10;
-      background: rgba(3, 7, 17, 0.94); border-top: 1px solid var(--border);
-      display: flex; align-items: center; justify-content: space-between;
-      padding: 0 12px; font-size: 11px; color: var(--muted);
-    }
-    #footer-bar a { color: var(--accent); text-decoration: none; }
   </style>
 </head>
 <body>
-  <canvas id="globe-canvas"></canvas>
+  <div id="map"></div>
 
   <aside id="hud">
     <div class="hud-header">
-      <span class="brand">RA-MAP 3D // OSIRISAI</span>
-      <span id="feed-status-pill" class="status-pill">3D GLOBE · LIVE</span>
-    </div>
-    <div class="toolbar">
-      <button id="btn-world" type="button">Reset Globe</button>
-      <button id="btn-spin" type="button">Auto-Rotate</button>
-      <button id="btn-3d-relief" class="active-btn" type="button">3D Relief</button>
-      <button id="btn-sat-mode" class="active-btn" type="button">Satellite View</button>
-      <button id="btn-all-on" type="button">All Layers</button>
-      <button id="btn-labels" class="active-btn" type="button">Labels</button>
-      <button id="btn-share" type="button">Copy Link</button>
+      <div class="brand-group">
+        <span class="brand">RA-MAP PRO // MAPLIBRE</span>
+        <span class="sub-brand">Vector Basemaps · Live Feeds · Multi-Layer OSINT</span>
+      </div>
+      <span id="feed-status-pill" class="status-pill">SYNCING FEEDS</span>
     </div>
 
-    <div class="source-row">
-      <span>Basemap:</span>
-      <select id="basemap-select" aria-label="Free Map Source">
-        <option value="satellite" selected>Esri Satellite / World Imagery</option>
-        <option value="carto_dark">CARTO Dark Matter (Free Vector/Raster)</option>
-        <option value="osm">OpenStreetMap Standard</option>
-        <option value="carto_light">CARTO Positron Light</option>
+    <div class="kpi-grid">
+      <div class="kpi-card">
+        <div class="kpi-label">Active Layers</div>
+        <div id="kpi-layers" class="kpi-val">14 / 14</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Live APIs</div>
+        <div id="kpi-apis" class="kpi-val">0 / 3</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Zoom / Pitch</div>
+        <div id="kpi-cam" class="kpi-val">1.8z · 45°</div>
+      </div>
+    </div>
+
+    <div class="toolbar">
+      <button id="btn-reset" type="button">World View</button>
+      <button id="btn-3d" class="active-btn" type="button">3D Pitch</button>
+      <button id="btn-all-on" type="button">All On</button>
+      <button id="btn-share" type="button">Share URL</button>
+    </div>
+
+    <div class="control-row">
+      <span>Basemap</span>
+      <select id="basemap-select" aria-label="Free Vector and Raster Basemap Style">
+        <option value="openfreemap_liberty" selected>OpenFreeMap Liberty (Free Vector)</option>
+        <option value="openfreemap_positron">OpenFreeMap Positron (Light Vector)</option>
+        <option value="carto_dark">CARTO Dark Matter (Free Raster)</option>
+        <option value="esri_satellite">Esri World Imagery (Free Satellite)</option>
       </select>
+    </div>
+
+    <div class="control-row">
+      <span>Jump To</span>
+      <input id="region-filter" type="text" placeholder="Filter city or chokepoint (e.g. Istanbul, Hormuz)..." />
     </div>
 
     <div id="layer-list" class="layer-list"></div>
 
     <div id="panel-wind" class="sub-controls">
-      <label>Wind Flow Filter: <span id="wind-val">15 kt</span></label>
-      <input id="wind-scale" type="range" min="5" max="60" step="5" value="15" />
+      <label>Wind / Track Speed Threshold: <span id="wind-val">15 kt</span></label>
+      <input id="wind-scale" type="range" min="0" max="100" step="5" value="15" />
     </div>
 
     <div id="panel-rain" class="sub-controls">
-      <label>Radar / Weather Intensity: <span id="rain-val">65%</span></label>
+      <label>Weather / Radar Overlay Opacity: <span id="rain-val">65%</span></label>
       <input id="rain-opacity" type="range" min="0" max="1" step="0.05" value="0.65" />
     </div>
 
-    <div id="panel-news" class="feed-box">
-      <div class="feed-title">LIVE OSINT &amp; TELEMETRY FEEDS</div>
+    <div id="panel-news" class="section-box">
+      <div class="section-title">
+        <span>LIVE TELEMETRY FEEDS</span>
+        <button id="btn-refresh-feeds" type="button" style="padding:2px 6px;font-size:10px;">Refresh</button>
+      </div>
       <div id="news-items"></div>
+    </div>
+
+    <div class="section-box">
+      <div class="section-title"><span>MULTI-LANGUAGE STACK INTEGRATION</span></div>
+      <div class="stack-tabs">
+        <button class="stack-tab active-btn" data-lang="js" type="button">JS / MapLibre</button>
+        <button class="stack-tab" data-lang="python" type="button">Python</button>
+        <button class="stack-tab" data-lang="java" type="button">Java</button>
+        <button class="stack-tab" data-lang="cpp" type="button">C++</button>
+      </div>
+      <pre id="stack-code-view" class="stack-code"></pre>
     </div>
   </aside>
 
-  <div id="inspector-card" class="inspector-card">
+  <div id="inspector-card">
     <div class="inspector-top">
       <div>
-        <h4 id="inspector-title">LIVE CAMERA &amp; TELEMETRY</h4>
-        <p id="inspector-meta">Select a camera or click any marker on the globe</p>
+        <div id="inspector-title">TELEMETRY INSPECTOR</div>
+        <div id="inspector-meta">Click any feature or quick node</div>
       </div>
       <button id="btn-close-inspector" type="button">✕</button>
     </div>
-    <div id="inspector-box" class="inspector-box">
-      <div class="player-stage">
-        <canvas id="live-player-canvas" width="300" height="132"></canvas>
-        <span id="live-badge" class="player-badge">● LIVE FEED</span>
-      </div>
-      <div class="player-controls">
-        <button id="btn-play-toggle" class="active-btn" type="button">⏸ Pause Stream</button>
-        <span id="inspector-detail">LIVE TELEMETRY STREAM READY</span>
-      </div>
-      <a id="inspector-url" class="inspector-link" href="https://osirisai.live/?layers=maritime,satellites,cctv,cctv_previews,live_news,earthquakes,global_incidents,day_night,cables,sdk_sea,sdk_air,sdk_naval,wind_controls,rain_controls" target="_blank" rel="noopener noreferrer">Open OsirisAI / Source Feed ↗</a>
+    <div class="inspector-stage">
+      <canvas id="live-player-canvas" width="320" height="124"></canvas>
+      <span id="live-badge" class="live-pill">● LIVE STREAM</span>
+    </div>
+    <div class="inspector-footer">
+      <button id="btn-play-toggle" class="active-btn" type="button">⏸ Pause</button>
+      <span id="inspector-detail" style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Ready</span>
+      <a id="inspector-url" class="inspector-link" href="https://earthquake.usgs.gov/earthquakes/map/" target="_blank" rel="noopener noreferrer">Source ↗</a>
     </div>
     <div id="cam-shortcuts" class="cam-list"></div>
   </div>
 
-  <div id="zoom-arrows" aria-label="Zoom Controls">
-    <button id="btn-zoom-in" class="arrow-btn" type="button" title="Zoom In">▲</button>
-    <span id="zoom-readout" class="zoom-readout">1.0x</span>
-    <button id="btn-zoom-out" class="arrow-btn" type="button" title="Zoom Out">▼</button>
-    <button id="btn-zoom-100" class="preset-btn" type="button" title="Approach 100x">100x</button>
-    <button id="btn-zoom-300" class="preset-btn" type="button" title="Tactical 300x">300x</button>
-  </div>
-
-  <footer id="footer-bar">
-    <span>Globe stopped by default · Drag to rotate · Scroll or ▲/▼/100x/300x to zoom · Click markers or cameras to play live feed</span>
-    <span><a href="https://osirisai.live/?layers=maritime,satellites,cctv,cctv_previews,live_news,earthquakes,global_incidents,day_night,cables,sdk_sea,sdk_air,sdk_naval,wind_controls,rain_controls" target="_blank" rel="noopener noreferrer">OsirisAI Live</a> · <a href="https://earthquake.usgs.gov/earthquakes/feed/v1.0/geojson.php" target="_blank" rel="noopener noreferrer">USGS</a> · <a href="https://celestrak.org/NORAD/elements/" target="_blank" rel="noopener noreferrer">CelesTrak</a> · <a href="https://freedns.afraid.org/" rel="noopener noreferrer">Free DNS</a></span>
-  </footer>
-
   <script>
+    const BASEMAP_STYLES = {
+      openfreemap_liberty: 'https://tiles.openfreemap.org/styles/liberty',
+      openfreemap_positron: 'https://tiles.openfreemap.org/styles/positron',
+      carto_dark: {
+        version: 8,
+        sources: {
+          carto: {
+            type: 'raster',
+            tiles: ['https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png', 'https://b.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png'],
+            tileSize: 256,
+            attribution: '&copy; OpenStreetMap &copy; CARTO'
+          }
+        },
+        layers: [{ id: 'carto-dark-layer', type: 'raster', source: 'carto' }]
+      },
+      esri_satellite: {
+        version: 8,
+        sources: {
+          esri: {
+            type: 'raster',
+            tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
+            tileSize: 256,
+            attribution: 'Esri World Imagery'
+          }
+        },
+        layers: [{ id: 'esri-sat-layer', type: 'raster', source: 'esri' }]
+      }
+    };
+
     const LAYER_DEFS = [
       { key: 'maritime', label: 'Maritime Vessels', color: '#38bdf8' },
       { key: 'satellites', label: 'Orbital Satellites', color: '#c084fc' },
@@ -248,272 +505,120 @@
       { key: 'global_incidents', label: 'Global Incidents', color: '#f87171' },
       { key: 'day_night', label: 'Day / Night Terminator', color: '#64748b' },
       { key: 'cables', label: 'Subsea Cables', color: '#22d3ee' },
-      { key: 'sdk_sea', label: 'SDK Sea Telemetry', color: '#0ea5e9' },
+      { key: 'sdk_sea', label: 'SDK Sea Telemetry', color: '#0284c7' },
       { key: 'sdk_air', label: 'SDK Air Telemetry', color: '#4ade80' },
       { key: 'sdk_naval', label: 'SDK Naval Tracks', color: '#f472b6' },
       { key: 'wind_controls', label: 'Wind Controls', color: '#2dd4bf' },
       { key: 'rain_controls', label: 'Rain Radar Controls', color: '#60a5fa' }
     ];
 
+    const STACK_SNIPPETS = {
+      js: `// MapLibre GL JS + Free Vector Tiles + USGS GeoJSON + SGP4
+const map = new maplibregl.Map({
+  container: 'map',
+  style: 'https://tiles.openfreemap.org/styles/liberty',
+  center: [28.98, 41.01], zoom: 2.2, pitch: 45
+});
+const eqGeoJson = await fetch('https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_day.geojson').then(r => r.json());
+map.getSource('earthquakes')?.setData(eqGeoJson);`,
+      python: `# Python: GeoJSON Feature Normalizer & FreeDNS Updater
+import json, urllib.request
+
+def normalize_usgs(url: str) -> dict:
+    raw = json.loads(urllib.request.urlopen(url, timeout=10).read())
+    features = []
+    for f in raw.get("features", []):
+        coords = f["geometry"]["coordinates"]
+        features.append({
+            "type": "Feature",
+            "geometry": {"type": "Point", "coordinates": [coords[0], coords[1]]},
+            "properties": {"title": f["properties"]["title"], "mag": f["properties"]["mag"]}
+        })
+    return {"type": "FeatureCollection", "features": features}`,
+      java: `// Java: Telemetry Feed Ingestion & Health Check
+import java.net.URI;
+import java.net.http.*;
+
+public class TelemetryIngestor {
+  private final HttpClient client = HttpClient.newHttpClient();
+  public HttpResponse<String> getJson(String url) throws Exception {
+    HttpRequest req = HttpRequest.newBuilder(URI.create(url)).GET().build();
+    return client.send(req, HttpResponse.BodyHandlers.ofString());
+  }
+}`,
+      cpp: `// C++: Haversine Distance & Great-Circle Bearing Utility
+#include <cmath>
+double haversineKm(double lat1, double lon1, double lat2, double lon2) {
+  constexpr double R = 6371.0, kRad = 3.14159265358979323846 / 180.0;
+  double dLat = (lat2 - lat1) * kRad, dLon = (lon2 - lon1) * kRad;
+  double a = std::sin(dLat / 2) * std::sin(dLat / 2) +
+             std::cos(lat1 * kRad) * std::cos(lat2 * kRad) * std::sin(dLon / 2) * std::sin(dLon / 2);
+  return 2.0 * R * std::atan2(std::sqrt(a), std::sqrt(1.0 - a));
+}`
+    };
+
     const VALID_KEYS = new Set(LAYER_DEFS.map(d => d.key));
-    const state = Object.fromEntries(LAYER_DEFS.map(d => [d.key, false]));
-    const counts = { maritime: 6, earthquakes: 10, satellites: 5 };
+    const layerState = Object.fromEntries(LAYER_DEFS.map(d => [d.key, false]));
 
-    const MIN_ZOOM = 0.65;
-    const MAX_ZOOM = 300.0;
-    let zoomFactor = 1.0;
-    let targetZoom = 1.0;
-    let rotLon = 29.0;
-    let rotLat = 35.0;
-    let autoRotate = false;
-    let enable3DRelief = true;
-    let enableSatelliteImagery = true;
-    let basemapMode = 'satellite';
-    let showLabels = true;
-    let rainIntensity = 0.65;
-    let windFilterKt = 15;
-    let liveSourceCount = 0;
+    let currentBasemap = 'openfreemap_liberty';
+    let pitch3D = true;
+    let windThresholdKt = 15;
+    let rainOpacity = 0.65;
+    let streamPlaying = true;
+    let streamFrame = 0;
+    let liveApisOk = 0;
 
-    let activeStream = {
-      playing: true,
-      title: 'Bosphorus Bridge Cam #01',
-      layerLabel: 'CCTV Nodes',
-      lat: 41.0082,
+    let selectedItem = {
+      title: 'Bosphorus Bridge Node #01',
+      meta: '41.008° N, 28.978° E · CCTV Nodes',
+      detail: 'Istanbul Strait situational node · Active',
+      url: 'https://www.windy.com/webcams',
       lon: 28.9784,
-      detail: 'Istanbul Strait public camera stream · LIVE',
+      lat: 41.0082,
       color: '#fb923c'
     };
 
-    function parseQueryLayers() {
-      const params = new URLSearchParams(window.location.search);
-      const raw = params.get('layers');
-      if (!raw) {
-        LAYER_DEFS.forEach(d => { state[d.key] = true; });
-        return;
-      }
-      const requested = raw.split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
-      for (const key of requested) {
-        if (VALID_KEYS.has(key)) state[key] = true;
-      }
-    }
-
-    function syncUrlQuery() {
-      const active = LAYER_DEFS.filter(d => state[d.key]).map(d => d.key);
-      const url = new URL(window.location.href);
-      if (active.length) url.searchParams.set('layers', active.join(','));
-      else url.searchParams.delete('layers');
-      window.history.replaceState({}, '', url.toString());
-    }
-
-    parseQueryLayers();
-
-    const STATES_AND_PROVINCES = [
-      { name: 'Texas', country: 'United States', lon: -99.9, lat: 31.5 },
-      { name: 'California', country: 'United States', lon: -119.4, lat: 36.8 },
-      { name: 'New York', country: 'United States', lon: -75.5, lat: 43.0 },
-      { name: 'Florida', country: 'United States', lon: -81.7, lat: 27.8 },
-      { name: 'Illinois', country: 'United States', lon: -89.4, lat: 40.3 },
-      { name: 'Washington', country: 'United States', lon: -120.7, lat: 47.4 },
-      { name: 'Ontario', country: 'Canada', lon: -85.0, lat: 50.0 },
-      { name: 'Quebec', country: 'Canada', lon: -71.8, lat: 52.5 },
-      { name: 'British Columbia', country: 'Canada', lon: -124.5, lat: 54.0 },
-      { name: 'Bavaria', country: 'Germany', lon: 11.4, lat: 48.8 },
-      { name: 'North Rhine-Westphalia', country: 'Germany', lon: 7.5, lat: 51.4 },
-      { name: 'Ile-de-France', country: 'France', lon: 2.35, lat: 48.85 },
-      { name: 'England', country: 'United Kingdom', lon: -1.5, lat: 52.5 },
-      { name: 'Scotland', country: 'United Kingdom', lon: -4.2, lat: 56.5 },
-      { name: 'Marmara', country: 'Turkiye', lon: 28.5, lat: 40.9 },
-      { name: 'Central Anatolia', country: 'Turkiye', lon: 34.5, lat: 39.0 },
-      { name: 'Aegean', country: 'Turkiye', lon: 28.0, lat: 38.4 },
-      { name: 'Riyadh Province', country: 'Saudi Arabia', lon: 45.5, lat: 24.1 },
-      { name: 'Maharashtra', country: 'India', lon: 75.7, lat: 19.7 },
-      { name: 'Gujarat', country: 'India', lon: 71.2, lat: 22.3 },
-      { name: 'Guangdong', country: 'China', lon: 113.3, lat: 23.1 },
-      { name: 'Kanto', country: 'Japan', lon: 139.7, lat: 35.8 },
-      { name: 'New South Wales', country: 'Australia', lon: 147.0, lat: -32.2 },
-      { name: 'Sao Paulo State', country: 'Brazil', lon: -48.7, lat: -22.2 }
-    ];
-
-    const CITIES_AND_HUBS = [
-      { name: 'Istanbul', region: 'Turkiye', lon: 28.9784, lat: 41.0082 },
-      { name: 'Ankara', region: 'Turkiye', lon: 32.8597, lat: 39.9334 },
-      { name: 'Izmir', region: 'Turkiye', lon: 27.1428, lat: 38.4237 },
-      { name: 'Strait of Hormuz', region: 'Maritime Chokepoint', lon: 56.25, lat: 26.56 },
-      { name: 'Suez Canal', region: 'Maritime Chokepoint', lon: 32.35, lat: 30.02 },
-      { name: 'Bab el-Mandeb', region: 'Maritime Chokepoint', lon: 43.33, lat: 12.58 },
-      { name: 'Strait of Gibraltar', region: 'Maritime Chokepoint', lon: -5.55, lat: 35.95 },
-      { name: 'Singapore Strait', region: 'Maritime Chokepoint', lon: 103.82, lat: 1.25 },
-      { name: 'Taiwan Strait', region: 'Maritime Chokepoint', lon: 119.8, lat: 24.5 },
-      { name: 'London', region: 'United Kingdom', lon: -0.1276, lat: 51.5072 },
-      { name: 'Paris', region: 'France', lon: 2.3522, lat: 48.8566 },
-      { name: 'Berlin', region: 'Germany', lon: 13.405, lat: 52.52 },
-      { name: 'Moscow', region: 'Russia', lon: 37.6173, lat: 55.7558 },
-      { name: 'Kyiv', region: 'Ukraine', lon: 30.5234, lat: 50.4501 },
-      { name: 'Cairo', region: 'Egypt', lon: 31.2357, lat: 30.0444 },
-      { name: 'Dubai', region: 'UAE', lon: 55.2708, lat: 25.2048 },
-      { name: 'Riyadh', region: 'Saudi Arabia', lon: 46.6753, lat: 24.7136 },
-      { name: 'Mumbai', region: 'India', lon: 72.8777, lat: 19.076 },
-      { name: 'New Delhi', region: 'India', lon: 77.209, lat: 28.6139 },
-      { name: 'Beijing', region: 'China', lon: 116.4074, lat: 39.9042 },
-      { name: 'Shanghai', region: 'China', lon: 121.4737, lat: 31.2304 },
-      { name: 'Tokyo', region: 'Japan', lon: 139.6917, lat: 35.6895 },
-      { name: 'Seoul', region: 'South Korea', lon: 126.978, lat: 37.5665 },
-      { name: 'Sydney', region: 'Australia', lon: 151.2093, lat: -33.8688 },
-      { name: 'New York', region: 'United States', lon: -74.006, lat: 40.7128 },
-      { name: 'Washington D.C.', region: 'United States', lon: -77.0369, lat: 38.9072 },
-      { name: 'Houston', region: 'United States', lon: -95.3698, lat: 29.7604 },
-      { name: 'Los Angeles', region: 'United States', lon: -118.2437, lat: 34.0522 },
-      { name: 'Toronto', region: 'Canada', lon: -79.3832, lat: 43.6532 },
-      { name: 'Sao Paulo', region: 'Brazil', lon: -46.6333, lat: -23.5505 }
-    ];
-
-    const FALLBACK_COUNTRIES = [
-      { name: 'United States', lon: -98.5, lat: 39.8, poly: [[-124.5, 48.2], [-122.0, 37.5], [-106.5, 31.7], [-97.2, 26.0], [-81.5, 25.2], [-80.1, 32.0], [-75.5, 35.2], [-70.0, 41.7], [-67.8, 45.1], [-83.5, 45.8], [-92.0, 48.0], [-124.5, 48.2]] },
-      { name: 'Canada', lon: -106.3, lat: 56.1, poly: [[-140.0, 60.2], [-130.0, 54.0], [-123.0, 49.0], [-95.0, 49.0], [-82.0, 46.0], [-74.0, 45.0], [-64.0, 46.5], [-55.5, 51.5], [-64.0, 58.5], [-79.0, 62.5], [-95.0, 68.0], [-128.0, 69.5], [-140.0, 60.2]] },
-      { name: 'Brazil', lon: -51.9, lat: -14.2, poly: [[-73.5, 2.0], [-60.0, 4.5], [-50.0, 1.5], [-35.2, -5.8], [-38.5, -13.0], [-48.5, -23.0], [-53.5, -33.5], [-58.0, -22.0], [-68.0, -10.5], [-73.5, 2.0]] },
-      { name: 'United Kingdom', lon: -2.5, lat: 54.0, poly: [[-5.8, 50.2], [1.7, 51.3], [1.6, 53.2], [-3.2, 54.8], [-5.5, 57.5], [-6.2, 54.5], [-5.8, 50.2]] },
-      { name: 'France', lon: 2.2, lat: 46.6, poly: [[-4.7, 48.4], [2.5, 51.0], [7.8, 48.9], [7.2, 43.8], [3.0, 42.4], [-1.7, 43.4], [-4.7, 48.4]] },
-      { name: 'Germany', lon: 10.4, lat: 51.1, poly: [[6.0, 51.4], [8.6, 54.8], [14.3, 53.9], [15.0, 50.8], [12.9, 47.4], [7.6, 47.6], [6.0, 51.4]] },
-      { name: 'Turkiye', lon: 35.2, lat: 39.0, poly: [[26.2, 40.8], [29.1, 41.2], [41.5, 41.6], [44.7, 39.6], [36.2, 36.0], [32.0, 36.2], [27.3, 36.8], [26.2, 40.8]] },
-      { name: 'Egypt', lon: 30.8, lat: 26.8, poly: [[25.0, 31.5], [32.3, 31.2], [34.5, 29.5], [36.5, 22.0], [25.0, 22.0], [25.0, 31.5]] },
-      { name: 'Saudi Arabia', lon: 45.0, lat: 23.8, poly: [[35.0, 29.5], [39.0, 32.0], [48.5, 29.5], [55.5, 24.2], [55.0, 17.0], [43.0, 14.5], [41.0, 18.0], [35.0, 29.5]] },
-      { name: 'India', lon: 78.9, lat: 20.6, poly: [[68.2, 23.6], [74.5, 34.5], [80.0, 30.5], [88.5, 27.0], [89.0, 21.8], [80.2, 13.0], [77.5, 8.2], [74.0, 15.0], [68.2, 23.6]] },
-      { name: 'China', lon: 104.2, lat: 35.8, poly: [[73.5, 39.5], [87.5, 48.5], [118.0, 49.5], [134.5, 48.0], [122.0, 40.0], [121.5, 31.0], [109.5, 21.5], [98.0, 24.5], [88.0, 27.8], [78.5, 34.5], [73.5, 39.5]] },
-      { name: 'Japan', lon: 138.2, lat: 36.2, poly: [[130.5, 31.5], [136.5, 34.5], [140.8, 35.7], [141.5, 41.3], [145.5, 43.3], [140.0, 44.5], [139.0, 37.5], [130.5, 31.5]] },
-      { name: 'Australia', lon: 133.7, lat: -25.2, poly: [[114.0, -22.0], [122.0, -17.5], [136.5, -12.2], [142.5, -10.8], [153.5, -27.5], [150.0, -37.5], [138.5, -35.0], [115.0, -34.0], [114.0, -22.0]] }
-    ];
-
-    let countryPolys = FALLBACK_COUNTRIES.map(c => ({ name: c.name, lon: c.lon, lat: c.lat, rings: [c.poly] }));
-    let statePolys = [];
-
-    function computeCentroid(rings) {
-      let sx = 0, sy = 0, n = 0;
-      for (const ring of rings) {
-        for (const pt of ring) {
-          if (Array.isArray(pt) && pt.length >= 2) {
-            sx += pt[0]; sy += pt[1]; n++;
-          }
-        }
-      }
-      return n ? [sx / n, sy / n] : null;
-    }
-
-    function extractRings(geometry) {
-      if (!geometry) return [];
-      if (geometry.type === 'Polygon') return geometry.coordinates || [];
-      if (geometry.type === 'MultiPolygon') return (geometry.coordinates || []).flat();
-      return [];
-    }
-
-    async function loadGeoBoundaries() {
-      const countryUrls = [
-        'https://cdn.jsdelivr.net/npm/world-atlas@2/countries-50m.json',
-        'https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json'
-      ];
-      for (const url of countryUrls) {
-        try {
-          const res = await fetch(url);
-          if (!res.ok) continue;
-          const topo = await res.json();
-          const obj = topo.objects?.countries;
-          if (!obj || typeof topojson === 'undefined') continue;
-          const geo = topojson.feature(topo, obj);
-          const parsed = [];
-          for (const f of geo.features || []) {
-            const rings = extractRings(f.geometry);
-            const c = computeCentroid(rings);
-            if (!c) continue;
-            parsed.push({ name: f.properties?.name || '', lon: c[0], lat: c[1], rings });
-          }
-          if (parsed.length) {
-            countryPolys = parsed;
-            break;
-          }
-        } catch (_) {}
-      }
-
-      const stateUrls = [
-        'https://cdn.jsdelivr.net/npm/us-atlas@3/states-10m.json',
-        'https://unpkg.com/us-atlas@3.0.0/states-10m.json'
-      ];
-      for (const url of stateUrls) {
-        try {
-          const res = await fetch(url);
-          if (!res.ok) continue;
-          const topo = await res.json();
-          const obj = topo.objects?.states;
-          if (!obj || typeof topojson === 'undefined') continue;
-          const geo = topojson.feature(topo, obj);
-          const parsed = [];
-          for (const f of geo.features || []) {
-            const rings = extractRings(f.geometry);
-            const c = computeCentroid(rings);
-            if (!c) continue;
-            parsed.push({ name: f.properties?.name || '', lon: c[0], lat: c[1], rings });
-          }
-          if (parsed.length) {
-            statePolys = parsed;
-            break;
-          }
-        } catch (_) {}
-      }
-    }
-
     const TRACKS = {
       maritime: [
-        { title: 'Strait of Hormuz Tanker Corridor', detail: 'Active AIS lane · High-density transit · 18 kt', lon: 56.2, lat: 26.5, vx: 0.008, vy: -0.002, kts: 18, url: 'https://www.marinetraffic.com/' },
-        { title: 'Singapore Strait Traffic Lane', detail: 'Malacca-Singapore shipping corridor · 21 kt', lon: 103.8, lat: 1.25, vx: 0.01, vy: 0.002, kts: 21, url: 'https://www.marinetraffic.com/' },
-        { title: 'Suez Canal Northern Approach', detail: 'Mediterranean-Red Sea maritime route · 14 kt', lon: 32.35, lat: 30.0, vx: 0.004, vy: -0.006, kts: 14, url: 'https://www.marinetraffic.com/' },
-        { title: 'Strait of Gibraltar Vessel Lane', detail: 'Atlantic-Mediterranean choke monitor · 19 kt', lon: -5.5, lat: 35.9, vx: 0.008, vy: 0.0, kts: 19, url: 'https://www.marinetraffic.com/' },
-        { title: 'Tokyo Bay Maritime Hub', detail: 'Port approach & anchorage stream · 16 kt', lon: 139.75, lat: 35.55, vx: -0.006, vy: 0.004, kts: 16, url: 'https://www.marinetraffic.com/' },
-        { title: 'New York Harbor Approach', detail: 'US East Coast port traffic corridor · 17 kt', lon: -74.02, lat: 40.68, vx: 0.006, vy: -0.002, kts: 17, url: 'https://www.marinetraffic.com/' }
+        { title: 'Strait of Hormuz Tanker Corridor', detail: 'AIS traffic corridor · 18 kt', lon: 56.25, lat: 26.56, vx: 0.012, vy: -0.003, kts: 18, url: 'https://www.marinetraffic.com/' },
+        { title: 'Singapore Strait Traffic Lane', detail: 'Malacca-Singapore corridor · 21 kt', lon: 103.82, lat: 1.25, vx: 0.014, vy: 0.002, kts: 21, url: 'https://www.marinetraffic.com/' },
+        { title: 'Suez Canal Northern Approach', detail: 'Red Sea-Med transit lane · 14 kt', lon: 32.35, lat: 30.02, vx: 0.006, vy: -0.008, kts: 14, url: 'https://www.marinetraffic.com/' },
+        { title: 'Strait of Gibraltar Vessel Lane', detail: 'Atlantic-Med corridor · 19 kt', lon: -5.55, lat: 35.95, vx: 0.01, vy: 0.001, kts: 19, url: 'https://www.marinetraffic.com/' },
+        { title: 'Tokyo Bay Maritime Hub', detail: 'Port approach corridor · 16 kt', lon: 139.75, lat: 35.55, vx: -0.008, vy: 0.005, kts: 16, url: 'https://www.marinetraffic.com/' },
+        { title: 'New York Harbor Approach', detail: 'Atlantic harbor lane · 17 kt', lon: -74.02, lat: 40.68, vx: 0.008, vy: -0.003, kts: 17, url: 'https://www.marinetraffic.com/' }
       ],
       satellites: [
-        { title: 'ISS (ZARYA) · LEO Track', detail: 'Low Earth Orbit pass · Live ground track', lon: 29.0, lat: 41.0, vx: 0.06, vy: 0.02, kts: 60, url: 'https://celestrak.org/NORAD/elements/' },
-        { title: 'NOAA-20 · Polar Met/EO', detail: 'Polar orbit observation stream · Live', lon: -77.0, lat: 38.9, vx: 0.04, vy: -0.05, kts: 60, url: 'https://celestrak.org/NORAD/elements/' },
-        { title: 'ALOS-4 · SAR Observation', detail: 'Synthetic aperture radar track · Live', lon: 139.7, lat: 35.6, vx: -0.05, vy: -0.03, kts: 60, url: 'https://celestrak.org/NORAD/elements/' },
-        { title: 'SENTINEL-2A · Multispectral', detail: 'Earth imaging swath telemetry · Live', lon: 2.35, lat: 48.85, vx: 0.05, vy: -0.035, kts: 60, url: 'https://celestrak.org/NORAD/elements/' },
-        { title: 'OPTUS-D1 · Comms Track', detail: 'Orbital relay telemetry · Live', lon: 151.2, lat: -33.86, vx: 0.045, vy: 0.015, kts: 60, url: 'https://celestrak.org/NORAD/elements/' }
+        { title: 'ISS (ZARYA) · LEO Track', detail: 'Low Earth Orbit ground track', lon: 29.0, lat: 41.0, vx: 0.08, vy: 0.025, kts: 60, url: 'https://celestrak.org/NORAD/elements/' },
+        { title: 'NOAA-20 · Polar Met/EO', detail: 'Polar observation track', lon: -77.0, lat: 38.9, vx: 0.05, vy: -0.06, kts: 60, url: 'https://celestrak.org/NORAD/elements/' },
+        { title: 'SENTINEL-2A · Multispectral', detail: 'Earth imaging swath track', lon: 2.35, lat: 48.85, vx: 0.06, vy: -0.04, kts: 60, url: 'https://celestrak.org/NORAD/elements/' }
       ],
       cctv: [
-        { title: 'Bosphorus Bridge Cam #01', detail: 'Istanbul Strait public camera stream · LIVE', lon: 28.9784, lat: 41.0082, kts: 60, url: 'https://www.windy.com/webcams' },
-        { title: 'Westminster Junction Cam #07', detail: 'London corridor traffic camera · LIVE', lon: -0.1276, lat: 51.5072, kts: 60, url: 'https://www.windy.com/webcams' },
-        { title: 'Shinjuku Crossing Cam #12', detail: 'Tokyo intersection camera feed · LIVE', lon: 139.6917, lat: 35.6895, kts: 60, url: 'https://www.windy.com/webcams' },
-        { title: 'Midtown Avenue Cam #04', detail: 'New York metro camera feed · LIVE', lon: -73.9857, lat: 40.7484, kts: 60, url: 'https://www.windy.com/webcams' },
-        { title: 'Sheikh Zayed Corridor Cam #03', detail: 'Dubai transit camera feed · LIVE', lon: 55.2708, lat: 25.2048, kts: 60, url: 'https://www.windy.com/webcams' }
+        { title: 'Bosphorus Bridge Node #01', detail: 'Istanbul Strait webcam/node', lon: 28.9784, lat: 41.0082, kts: 60, url: 'https://www.windy.com/webcams' },
+        { title: 'Westminster Junction Node #07', detail: 'London traffic webcam/node', lon: -0.1276, lat: 51.5072, kts: 60, url: 'https://www.windy.com/webcams' },
+        { title: 'Shinjuku Crossing Node #12', detail: 'Tokyo intersection webcam/node', lon: 139.6917, lat: 35.6895, kts: 60, url: 'https://www.windy.com/webcams' },
+        { title: 'Midtown Avenue Node #04', detail: 'New York metro webcam/node', lon: -73.9857, lat: 40.7484, kts: 60, url: 'https://www.windy.com/webcams' }
       ],
       earthquakes: [
-        { title: 'M4.9 Japan Trench', detail: 'USGS seismic feed · Depth 32 km', lon: 142.3, lat: 38.1, kts: 60, url: 'https://earthquake.usgs.gov/earthquakes/map/' },
-        { title: 'M5.2 Andean Subduction Zone', detail: 'USGS seismic feed · Depth 48 km', lon: -70.6, lat: -33.4, kts: 60, url: 'https://earthquake.usgs.gov/earthquakes/map/' },
-        { title: 'M4.3 Aegean Seismic Zone', detail: 'USGS seismic feed · Depth 14 km', lon: 27.0, lat: 37.8, kts: 60, url: 'https://earthquake.usgs.gov/earthquakes/map/' },
-        { title: 'M4.1 Hawaii Rift', detail: 'USGS seismic feed · Depth 19 km', lon: -155.3, lat: 19.4, kts: 60, url: 'https://earthquake.usgs.gov/earthquakes/map/' },
-        { title: 'M4.6 Aleutian Arc', detail: 'USGS seismic feed · Depth 26 km', lon: -172.1, lat: 52.2, kts: 60, url: 'https://earthquake.usgs.gov/earthquakes/map/' },
-        { title: 'M4.4 Kermadec Trench', detail: 'USGS seismic feed · Depth 41 km', lon: -177.8, lat: -29.6, kts: 60, url: 'https://earthquake.usgs.gov/earthquakes/map/' },
-        { title: 'M4.7 Mariana Ridge', detail: 'USGS seismic feed · Depth 55 km', lon: 146.2, lat: 17.8, kts: 60, url: 'https://earthquake.usgs.gov/earthquakes/map/' },
-        { title: 'M4.2 Hindu Kush Zone', detail: 'USGS seismic feed · Depth 118 km', lon: 70.9, lat: 36.4, kts: 60, url: 'https://earthquake.usgs.gov/earthquakes/map/' },
-        { title: 'M4.5 Mid-Atlantic Ridge', detail: 'USGS seismic feed · Depth 10 km', lon: -29.4, lat: 14.2, kts: 60, url: 'https://earthquake.usgs.gov/earthquakes/map/' },
-        { title: 'M4.3 Sumatra Fault', detail: 'USGS seismic feed · Depth 37 km', lon: 100.4, lat: -2.1, kts: 60, url: 'https://earthquake.usgs.gov/earthquakes/map/' }
+        { title: 'M4.9 Japan Trench', detail: 'USGS seismic event · Depth 32 km', lon: 142.3, lat: 38.1, kts: 60, url: 'https://earthquake.usgs.gov/earthquakes/map/' },
+        { title: 'M5.2 Andean Subduction Zone', detail: 'USGS seismic event · Depth 48 km', lon: -70.6, lat: -33.4, kts: 60, url: 'https://earthquake.usgs.gov/earthquakes/map/' },
+        { title: 'M4.3 Aegean Seismic Zone', detail: 'USGS seismic event · Depth 14 km', lon: 27.0, lat: 37.8, kts: 60, url: 'https://earthquake.usgs.gov/earthquakes/map/' }
       ],
       global_incidents: [
-        { title: 'Levant Situational Watchpoint', detail: 'Active regional OSINT alert', lon: 36.2, lat: 33.5, kts: 60, url: 'https://earthquake.usgs.gov/earthquakes/map/' },
-        { title: 'Taiwan Strait Air/Sea Monitor', detail: 'Active maritime & air watch', lon: 121.5, lat: 25.0, kts: 60, url: 'https://www.marinetraffic.com/' },
-        { title: 'Eastern Europe Infrastructure Alert', detail: 'Active infrastructure monitor', lon: 30.52, lat: 50.45, kts: 60, url: 'https://www.windy.com/webcams' },
-        { title: 'Red Sea / Bab el-Mandeb Alert', detail: 'Active shipping corridor watch', lon: 44.4, lat: 12.6, kts: 60, url: 'https://www.marinetraffic.com/' }
+        { title: 'Levant Situational Watchpoint', detail: 'Regional OSINT incident marker', lon: 36.2, lat: 33.5, kts: 60, url: 'https://earthquake.usgs.gov/earthquakes/map/' },
+        { title: 'Taiwan Strait Monitor', detail: 'Maritime & air watchpoint', lon: 121.5, lat: 25.0, kts: 60, url: 'https://www.marinetraffic.com/' },
+        { title: 'Red Sea / Bab el-Mandeb Alert', detail: 'Shipping corridor watchpoint', lon: 44.4, lat: 12.6, kts: 60, url: 'https://www.marinetraffic.com/' }
       ],
       sdk_sea: [
-        { title: 'Tyrrhenian SDK Sea Node', detail: 'Live sea telemetry beacon · 16 kt', lon: 14.5, lat: 40.8, vx: 0.008, vy: -0.005, kts: 16, url: 'https://www.marinetraffic.com/' },
-        { title: 'Florida Straits SDK Sea Node', detail: 'Live sea telemetry beacon · 19 kt', lon: -80.1, lat: 25.7, vx: 0.006, vy: 0.008, kts: 19, url: 'https://www.marinetraffic.com/' },
-        { title: 'Luzon Strait SDK Sea Node', detail: 'Live sea telemetry beacon · 22 kt', lon: 120.2, lat: 22.6, vx: -0.006, vy: 0.006, kts: 22, url: 'https://www.marinetraffic.com/' }
+        { title: 'Tyrrhenian SDK Sea Node', detail: 'Sea telemetry beacon · 16 kt', lon: 14.5, lat: 40.8, vx: 0.01, vy: -0.006, kts: 16, url: 'https://www.marinetraffic.com/' },
+        { title: 'Florida Straits SDK Sea Node', detail: 'Sea telemetry beacon · 19 kt', lon: -80.1, lat: 25.7, vx: 0.008, vy: 0.009, kts: 19, url: 'https://www.marinetraffic.com/' }
       ],
       sdk_air: [
-        { title: 'Central Europe Air Track', detail: 'Live ADS-B / air telemetry · 460 kt', lon: 8.5, lat: 50.1, vx: 0.04, vy: 0.008, kts: 460, url: 'https://www.windy.com/' },
-        { title: 'North American Air Track', detail: 'Live ADS-B / air telemetry · 490 kt', lon: -87.6, lat: 41.8, vx: 0.05, vy: -0.008, kts: 490, url: 'https://www.windy.com/' },
-        { title: 'Southeast Asia Air Track', detail: 'Live ADS-B / air telemetry · 445 kt', lon: 100.5, lat: 13.75, vx: -0.04, vy: 0.01, kts: 445, url: 'https://www.windy.com/' }
+        { title: 'Central Europe Air Track', detail: 'Air telemetry beacon · 460 kt', lon: 8.5, lat: 50.1, vx: 0.05, vy: 0.01, kts: 460, url: 'https://www.windy.com/' },
+        { title: 'North American Air Track', detail: 'Air telemetry beacon · 490 kt', lon: -87.6, lat: 41.8, vx: 0.06, vy: -0.01, kts: 490, url: 'https://www.windy.com/' }
       ],
       sdk_naval: [
-        { title: 'Bab el-Mandeb Naval Sector', detail: 'Live naval patrol telemetry · 24 kt', lon: 43.3, lat: 12.6, vx: -0.008, vy: 0.005, kts: 24, url: 'https://www.marinetraffic.com/' },
-        { title: 'South China Sea Naval Sector', detail: 'Live naval patrol telemetry · 26 kt', lon: 114.1, lat: 22.3, vx: 0.008, vy: -0.005, kts: 26, url: 'https://www.marinetraffic.com/' },
-        { title: 'Central Mediterranean Naval Sector', detail: 'Live naval patrol telemetry · 20 kt', lon: 18.4, lat: 35.9, vx: 0.006, vy: 0.005, kts: 20, url: 'https://www.marinetraffic.com/' }
+        { title: 'Bab el-Mandeb Naval Sector', detail: 'Naval patrol telemetry · 24 kt', lon: 43.3, lat: 12.6, vx: -0.01, vy: 0.006, kts: 24, url: 'https://www.marinetraffic.com/' },
+        { title: 'South China Sea Naval Sector', detail: 'Naval patrol telemetry · 26 kt', lon: 114.1, lat: 22.3, vx: 0.01, vy: -0.006, kts: 26, url: 'https://www.marinetraffic.com/' }
       ]
     };
 
@@ -523,163 +628,248 @@
       [[-43.2, -22.9], [-17.4, 14.7], [-9.1, 38.7]]
     ];
 
-    function syncPlayButton() {
+    const QUICK_PLACES = [
+      { name: 'Istanbul / Bosphorus', lon: 28.98, lat: 41.01, zoom: 7.5 },
+      { name: 'Strait of Hormuz', lon: 56.25, lat: 26.56, zoom: 6.5 },
+      { name: 'Suez Canal', lon: 32.35, lat: 30.02, zoom: 7.0 },
+      { name: 'Singapore Strait', lon: 103.82, lat: 1.25, zoom: 7.0 },
+      { name: 'New York Harbor', lon: -74.01, lat: 40.71, zoom: 7.5 },
+      { name: 'Tokyo Bay', lon: 139.72, lat: 35.65, zoom: 7.5 }
+    ];
+
+    function parseQueryLayers() {
+      const params = new URLSearchParams(window.location.search);
+      const raw = params.get('layers');
+      if (!raw) {
+        LAYER_DEFS.forEach(d => { layerState[d.key] = true; });
+        return;
+      }
+      const keys = raw.split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+      for (const k of keys) {
+        if (VALID_KEYS.has(k)) layerState[k] = true;
+      }
+    }
+
+    function syncUrlQuery() {
+      const active = LAYER_DEFS.filter(d => layerState[d.key]).map(d => d.key);
+      const url = new URL(window.location.href);
+      if (active.length) url.searchParams.set('layers', active.join(','));
+      else url.searchParams.delete('layers');
+      window.history.replaceState({}, '', url.toString());
+    }
+
+    parseQueryLayers();
+
+    const map = new maplibregl.Map({
+      container: 'map',
+      style: BASEMAP_STYLES[currentBasemap],
+      center: [28.98, 41.01],
+      zoom: 1.8,
+      pitch: 45,
+      bearing: 0
+    });
+
+    map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right');
+    map.addControl(new maplibregl.ScaleControl({ maxWidth: 120, unit: 'metric' }), 'bottom-right');
+
+    function buildTracksGeoJson() {
+      const features = [];
+      for (const def of LAYER_DEFS) {
+        if (!layerState[def.key]) continue;
+        const list = TRACKS[def.key];
+        if (!Array.isArray(list)) continue;
+        for (const item of list) {
+          if (layerState.wind_controls && typeof item.kts === 'number' && item.kts < windThresholdKt) continue;
+          features.push({
+            type: 'Feature',
+            geometry: { type: 'Point', coordinates: [item.lon, item.lat] },
+            properties: {
+              layerKey: def.key,
+              layerLabel: def.label,
+              color: def.color,
+              title: item.title,
+              detail: item.detail,
+              url: item.url || 'https://earthquake.usgs.gov/earthquakes/map/'
+            }
+          });
+        }
+      }
+      return { type: 'FeatureCollection', features };
+    }
+
+    function buildCablesGeoJson() {
+      if (!layerState.cables) return { type: 'FeatureCollection', features: [] };
+      return {
+        type: 'FeatureCollection',
+        features: CABLES.map((coords, idx) => ({
+          type: 'Feature',
+          id: idx,
+          geometry: { type: 'LineString', coordinates: coords },
+          properties: { name: `Subsea Trunk #${idx + 1}` }
+        }))
+      };
+    }
+
+    function buildNightPolygonsGeoJson() {
+      if (!layerState.day_night) return { type: 'FeatureCollection', features: [] };
+      const now = new Date();
+      const start = new Date(Date.UTC(now.getUTCFullYear(), 0, 1));
+      const doy = Math.floor((now - start) / 86400000) + 1;
+      const decl = (23.44 * Math.PI / 180) * Math.sin((2 * Math.PI / 365) * (doy - 81));
+      const utcH = now.getUTCHours() + now.getUTCMinutes() / 60;
+      const subLon = -((utcH - 12) * 15);
+      const ring = [];
+      for (let lon = -180; lon <= 180; lon += 5) {
+        const ha = ((lon - subLon) * Math.PI) / 180;
+        const tanLat = -Math.cos(ha) / Math.tan(decl || 0.001);
+        const termLat = Math.max(-85, Math.min(85, (Math.atan(tanLat) * 180) / Math.PI));
+        ring.push([lon, termLat]);
+      }
+      const nightPoleLat = decl >= 0 ? -89.9 : 89.9;
+      ring.push([180, nightPoleLat], [-180, nightPoleLat], ring[0]);
+      return {
+        type: 'FeatureCollection',
+        features: [{ type: 'Feature', geometry: { type: 'Polygon', coordinates: [ring] }, properties: {} }]
+      };
+    }
+
+    function ensureOverlayLayers() {
+      if (!map.getSource('osint-night')) {
+        map.addSource('osint-night', { type: 'geojson', data: buildNightPolygonsGeoJson() });
+      }
+      if (!map.getLayer('osint-night-fill')) {
+        map.addLayer({
+          id: 'osint-night-fill',
+          type: 'fill',
+          source: 'osint-night',
+          paint: { 'fill-color': '#020617', 'fill-opacity': 0.36 }
+        });
+      }
+
+      if (!map.getSource('osint-cables')) {
+        map.addSource('osint-cables', { type: 'geojson', data: buildCablesGeoJson() });
+      }
+      if (!map.getLayer('osint-cables-line')) {
+        map.addLayer({
+          id: 'osint-cables-line',
+          type: 'line',
+          source: 'osint-cables',
+          paint: { 'line-color': '#22d3ee', 'line-width': 2.2, 'line-dasharray': [3, 2] }
+        });
+      }
+
+      if (!map.getSource('osint-tracks')) {
+        map.addSource('osint-tracks', { type: 'geojson', data: buildTracksGeoJson() });
+      }
+      if (!map.getLayer('osint-tracks-circle')) {
+        map.addLayer({
+          id: 'osint-tracks-circle',
+          type: 'circle',
+          source: 'osint-tracks',
+          paint: {
+            'circle-radius': ['interpolate', ['linear'], ['zoom'], 1, 5, 8, 8.5],
+            'circle-color': ['get', 'color'],
+            'circle-stroke-color': '#040914',
+            'circle-stroke-width': 1.5
+          }
+        });
+      }
+      if (!map.getLayer('osint-tracks-label')) {
+        map.addLayer({
+          id: 'osint-tracks-label',
+          type: 'symbol',
+          source: 'osint-tracks',
+          minzoom: 3.5,
+          layout: {
+            'text-field': ['get', 'title'],
+            'text-size': 11,
+            'text-offset': [0, 1.25],
+            'text-anchor': 'top',
+            'text-optional': true
+          },
+          paint: {
+            'text-color': '#f8fafc',
+            'text-halo-color': '#040914',
+            'text-halo-width': 1.5
+          }
+        });
+      }
+
+      syncDataSources();
+    }
+
+    function syncDataSources() {
+      if (map.getSource('osint-tracks')) {
+        map.getSource('osint-tracks').setData(buildTracksGeoJson());
+      }
+      if (map.getSource('osint-cables')) {
+        map.getSource('osint-cables').setData(buildCablesGeoJson());
+      }
+      if (map.getSource('osint-night')) {
+        map.getSource('osint-night').setData(buildNightPolygonsGeoJson());
+      }
+      updateHudMetrics();
+    }
+
+    function updateHudMetrics() {
+      const activeCount = LAYER_DEFS.filter(d => layerState[d.key]).length;
+      document.getElementById('kpi-layers').textContent = `${activeCount} / ${LAYER_DEFS.length}`;
+      document.getElementById('kpi-apis').textContent = `${liveApisOk} / 3`;
+      const z = map.getZoom().toFixed(1);
+      const p = Math.round(map.getPitch());
+      document.getElementById('kpi-cam').textContent = `${z}z · ${p}°`;
+
+      const pill = document.getElementById('feed-status-pill');
+      pill.textContent = liveApisOk > 0 ? `${liveApisOk} LIVE FEEDS` : 'ACTIVE';
+
+      for (const def of LAYER_DEFS) {
+        const cntEl = document.getElementById(`cnt-${def.key}`);
+        if (cntEl) {
+          const n = Array.isArray(TRACKS[def.key]) ? TRACKS[def.key].length : (def.key === 'cables' ? CABLES.length : '—');
+          cntEl.textContent = `${n}`;
+        }
+      }
+    }
+
+    function openInspector(item) {
+      selectedItem = {
+        title: item.title,
+        meta: `${item.lat.toFixed(3)}°, ${item.lon.toFixed(3)}° · ${item.layerLabel}`,
+        detail: item.detail,
+        url: item.url,
+        lon: item.lon,
+        lat: item.lat,
+        color: item.color || '#38bdf8'
+      };
+      streamPlaying = true;
+      syncStreamUi();
+      document.getElementById('inspector-card').classList.add('open');
+      document.getElementById('inspector-title').textContent = selectedItem.title;
+      document.getElementById('inspector-meta').textContent = selectedItem.meta;
+      document.getElementById('inspector-detail').textContent = selectedItem.detail;
+      document.getElementById('inspector-url').href = selectedItem.url;
+      map.easeTo({ center: [item.lon, item.lat], zoom: Math.max(map.getZoom(), 5.5), duration: 700 });
+    }
+
+    function syncStreamUi() {
       const btn = document.getElementById('btn-play-toggle');
       const badge = document.getElementById('live-badge');
-      if (activeStream.playing) {
-        btn.textContent = '⏸ Pause Stream';
+      if (streamPlaying) {
+        btn.textContent = '⏸ Pause';
         btn.classList.add('active-btn');
-        badge.textContent = '● LIVE FEED';
-        badge.style.background = 'rgba(239, 68, 68, 0.88)';
+        badge.textContent = '● LIVE STREAM';
+        badge.style.background = 'rgba(239, 68, 68, 0.9)';
       } else {
-        btn.textContent = '▶ Play Stream';
+        btn.textContent = '▶ Resume';
         btn.classList.remove('active-btn');
         badge.textContent = '❚❚ PAUSED';
-        badge.style.background = 'rgba(100, 116, 139, 0.88)';
+        badge.style.background = 'rgba(100, 116, 139, 0.9)';
       }
     }
 
-    function setTargetZoom(val, focusLon, focusLat) {
-      targetZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, val));
-      if (typeof focusLon === 'number' && typeof focusLat === 'number') {
-        rotLon = focusLon;
-        rotLat = Math.max(-75, Math.min(75, focusLat));
-        autoRotate = false;
-        document.getElementById('btn-spin')?.classList.remove('active-btn');
-      }
-    }
-
-    function openInspectorItem(title, meta, detail, url, lon, lat, zoomHint, layerLabel, color) {
-      document.getElementById('inspector-card').classList.add('open');
-      document.getElementById('inspector-title').textContent = title;
-      document.getElementById('inspector-meta').textContent = meta;
-      document.getElementById('inspector-detail').textContent = detail;
-      const linkEl = document.getElementById('inspector-url');
-      linkEl.href = url || 'https://osirisai.live/?layers=maritime,satellites,cctv,cctv_previews,live_news,earthquakes,global_incidents,day_night,cables,sdk_sea,sdk_air,sdk_naval,wind_controls,rain_controls';
-
-      activeStream = {
-        playing: true,
-        title,
-        layerLabel: layerLabel || 'Telemetry',
-        lat: typeof lat === 'number' ? lat : rotLat,
-        lon: typeof lon === 'number' ? lon : rotLon,
-        detail,
-        color: color || '#38bdf8'
-      };
-      syncPlayButton();
-
-      if (typeof lon === 'number' && typeof lat === 'number') {
-        rotLon = lon;
-        rotLat = Math.max(-75, Math.min(75, lat));
-        autoRotate = false;
-        document.getElementById('btn-spin')?.classList.remove('active-btn');
-        if (typeof zoomHint === 'number') {
-          setTargetZoom(zoomHint);
-        }
-      }
-    }
-
-    function renderCameraShortcuts() {
-      const box = document.getElementById('cam-shortcuts');
-      box.innerHTML = '';
-      for (const cam of TRACKS.cctv) {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'cam-btn';
-        btn.textContent = `▶ ${cam.title}`;
-        btn.addEventListener('click', () => {
-          state.cctv = true;
-          state.cctv_previews = true;
-          applyVisibilityUI();
-          openInspectorItem(
-            cam.title,
-            `CCTV Live · ${cam.lat.toFixed(3)}°, ${cam.lon.toFixed(3)}°`,
-            cam.detail,
-            cam.url,
-            cam.lon,
-            cam.lat,
-            Math.max(targetZoom, 18.0),
-            'CCTV Nodes',
-            '#fb923c'
-          );
-        });
-        box.appendChild(btn);
-      }
-    }
-
-    function renderFeedList() {
-      const newsEl = document.getElementById('news-items');
-      const items = [
-        {
-          title: 'Global Maritime & Chokepoint Digest',
-          meta: `${counts.maritime} live`,
-          layerKey: 'maritime',
-          lon: 56.2,
-          lat: 26.5,
-          url: 'https://www.marinetraffic.com/',
-          detail: 'Monitoring 6 major maritime chokepoints & tanker corridors live.',
-          color: '#38bdf8'
-        },
-        {
-          title: 'USGS Latest Global Earthquakes',
-          meta: `${counts.earthquakes} live`,
-          layerKey: 'earthquakes',
-          lon: 142.3,
-          lat: 38.1,
-          url: 'https://earthquake.usgs.gov/earthquakes/feed/v1.0/geojson.php',
-          detail: 'Tracking latest global seismic events from USGS GeoJSON feed.',
-          color: '#facc15'
-        },
-        {
-          title: 'CelesTrak Orbital Elements',
-          meta: `${counts.satellites} live`,
-          layerKey: 'satellites',
-          lon: 29.0,
-          lat: 41.0,
-          url: 'https://celestrak.org/NORAD/elements/',
-          detail: 'Propagating orbital elements in real time via SGP4.',
-          color: '#c084fc'
-        }
-      ];
-
-      newsEl.innerHTML = '';
-      for (const item of items) {
-        const row = document.createElement('div');
-        row.className = 'feed-item';
-
-        const label = document.createElement('span');
-        label.className = 'feed-label';
-        label.textContent = item.title;
-
-        const meta = document.createElement('span');
-        meta.className = 'feed-meta';
-        meta.textContent = item.meta;
-
-        row.addEventListener('click', () => {
-          state[item.layerKey] = true;
-          applyVisibilityUI();
-          openInspectorItem(
-            item.title,
-            `${item.meta} · ${item.lat.toFixed(2)}°, ${item.lon.toFixed(2)}°`,
-            item.detail,
-            item.url,
-            item.lon,
-            item.lat,
-            Math.max(targetZoom, 8.0),
-            item.title,
-            item.color
-          );
-        });
-
-        row.appendChild(label);
-        row.appendChild(meta);
-        newsEl.appendChild(row);
-      }
-    }
-
-    function applyVisibilityUI() {
+    function applyLayerUi() {
       for (const def of LAYER_DEFS) {
-        const on = Boolean(state[def.key]);
+        const on = Boolean(layerState[def.key]);
         const row = document.getElementById(`row-${def.key}`);
         const badge = document.getElementById(`badge-${def.key}`);
         if (row) row.classList.toggle('active', on);
@@ -688,95 +878,172 @@
           badge.className = on ? 'badge-on' : 'badge-off';
         }
       }
-      document.getElementById('panel-wind').classList.toggle('open', Boolean(state.wind_controls));
-      document.getElementById('panel-rain').classList.toggle('open', Boolean(state.rain_controls));
-      document.getElementById('panel-news').style.display = state.live_news ? 'block' : 'none';
-      if (state.cctv_previews) document.getElementById('inspector-card').classList.add('open');
+      document.getElementById('panel-wind').classList.toggle('open', Boolean(layerState.wind_controls));
+      document.getElementById('panel-rain').classList.toggle('open', Boolean(layerState.rain_controls));
+      document.getElementById('panel-news').style.display = layerState.live_news ? 'block' : 'none';
+      if (layerState.cctv_previews) document.getElementById('inspector-card').classList.add('open');
       syncUrlQuery();
+      syncDataSources();
     }
 
-    function buildControls() {
-      const listEl = document.getElementById('layer-list');
-      listEl.innerHTML = '';
+    function buildLayerControls() {
+      const list = document.getElementById('layer-list');
+      list.innerHTML = '';
       for (const def of LAYER_DEFS) {
         const row = document.createElement('div');
         row.id = `row-${def.key}`;
-        row.className = `layer-row ${state[def.key] ? 'active' : ''}`;
+        row.className = `layer-row ${layerState[def.key] ? 'active' : ''}`;
         row.innerHTML = `
           <span class="layer-left">
             <span class="dot" style="background:${def.color}"></span>
             <span>${def.label}</span>
           </span>
-          <span id="badge-${def.key}" class="${state[def.key] ? 'badge-on' : 'badge-off'}">${state[def.key] ? 'ON' : 'OFF'}</span>
+          <span class="layer-right">
+            <span id="cnt-${def.key}" class="layer-count"></span>
+            <span id="badge-${def.key}" class="${layerState[def.key] ? 'badge-on' : 'badge-off'}">${layerState[def.key] ? 'ON' : 'OFF'}</span>
+          </span>
         `;
         row.addEventListener('click', () => {
-          state[def.key] = !state[def.key];
-          applyVisibilityUI();
+          layerState[def.key] = !layerState[def.key];
+          applyLayerUi();
         });
-        listEl.appendChild(row);
+        list.appendChild(row);
       }
-      renderCameraShortcuts();
-      renderFeedList();
-      applyVisibilityUI();
+      applyLayerUi();
     }
 
-    function updateStatusPill() {
-      const pill = document.getElementById('feed-status-pill');
-      pill.textContent = liveSourceCount > 0 ? `3D GLOBE · ${liveSourceCount} LIVE APIs` : '3D GLOBE · LIVE';
+    function renderFeedDigest() {
+      const container = document.getElementById('news-items');
+      const filterText = (document.getElementById('region-filter')?.value || '').trim().toLowerCase();
+      const rows = [
+        {
+          title: 'USGS M4.5+ Earthquakes',
+          meta: `${TRACKS.earthquakes.length} events`,
+          layerKey: 'earthquakes',
+          lon: TRACKS.earthquakes[0]?.lon ?? 142.3,
+          lat: TRACKS.earthquakes[0]?.lat ?? 38.1,
+          detail: TRACKS.earthquakes[0]?.title || 'Live USGS seismic feed',
+          url: 'https://earthquake.usgs.gov/earthquakes/map/',
+          color: '#facc15'
+        },
+        {
+          title: 'CelesTrak LEO Orbital Feed',
+          meta: `${TRACKS.satellites.length} birds`,
+          layerKey: 'satellites',
+          lon: TRACKS.satellites[0]?.lon ?? 29.0,
+          lat: TRACKS.satellites[0]?.lat ?? 41.0,
+          detail: TRACKS.satellites[0]?.title || 'Live SGP4 orbital elements',
+          url: 'https://celestrak.org/NORAD/elements/',
+          color: '#c084fc'
+        },
+        {
+          title: 'Maritime Chokepoints',
+          meta: `${TRACKS.maritime.length} lanes`,
+          layerKey: 'maritime',
+          lon: 56.25,
+          lat: 26.56,
+          detail: 'Strait of Hormuz, Suez, Singapore, Gibraltar',
+          url: 'https://www.marinetraffic.com/',
+          color: '#38bdf8'
+        }
+      ];
+
+      container.innerHTML = '';
+      for (const r of rows) {
+        if (filterText && !r.title.toLowerCase().includes(filterText) && !r.detail.toLowerCase().includes(filterText)) continue;
+        const el = document.createElement('div');
+        el.className = 'feed-item';
+        el.innerHTML = `<span class="feed-label">${r.title}</span><span class="feed-meta">${r.meta}</span>`;
+        el.addEventListener('click', () => {
+          layerState[r.layerKey] = true;
+          applyLayerUi();
+          openInspector({
+            title: r.title,
+            layerLabel: r.title,
+            detail: r.detail,
+            lon: r.lon,
+            lat: r.lat,
+            url: r.url,
+            color: r.color
+          });
+        });
+        container.appendChild(el);
+      }
     }
 
-    async function loadLiveFeeds() {
-      let okSources = 0;
+    function renderQuickNodes() {
+      const box = document.getElementById('cam-shortcuts');
+      box.innerHTML = '';
+      for (const cam of TRACKS.cctv) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'cam-btn';
+        btn.textContent = `▶ ${cam.title}`;
+        btn.addEventListener('click', () => {
+          layerState.cctv = true;
+          layerState.cctv_previews = true;
+          applyLayerUi();
+          openInspector({
+            title: cam.title,
+            layerLabel: 'CCTV Nodes',
+            detail: cam.detail,
+            lon: cam.lon,
+            lat: cam.lat,
+            url: cam.url,
+            color: '#fb923c'
+          });
+        });
+        box.appendChild(btn);
+      }
+    }
 
-      // 1. Free USGS GeoJSON Earthquake Feed
+    async function fetchLiveTelemetry() {
+      let ok = 0;
+
+      // Source 1: USGS GeoJSON Earthquakes
       try {
-        const eqRes = await fetch('https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_day.geojson');
-        if (eqRes.ok) {
-          const d = await eqRes.json();
-          if (Array.isArray(d.features) && d.features.length) {
-            const list = d.features.slice(0, 60).map(f => ({
+        const res = await fetch('https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_day.geojson');
+        if (res.ok) {
+          const geo = await res.json();
+          if (Array.isArray(geo.features) && geo.features.length) {
+            TRACKS.earthquakes = geo.features.slice(0, 60).map(f => ({
               title: f.properties?.title || 'USGS Seismic Event',
-              detail: `Depth ${f.geometry?.coordinates?.[2] ?? '?'} km · USGS Live`,
+              detail: `Depth ${f.geometry?.coordinates?.[2] ?? '?'} km · USGS GeoJSON`,
               lon: f.geometry?.coordinates?.[0] ?? 0,
               lat: f.geometry?.coordinates?.[1] ?? 0,
               kts: 60,
               url: f.properties?.url || 'https://earthquake.usgs.gov/earthquakes/map/'
             })).filter(p => Number.isFinite(p.lon) && Number.isFinite(p.lat));
-            if (list.length) {
-              TRACKS.earthquakes = list;
-              counts.earthquakes = list.length;
-              okSources += 1;
-              renderFeedList();
-            }
+            ok += 1;
           }
         }
       } catch (_) {}
 
-      // 2. Free CelesTrak GP JSON Satellite Feed + SGP4 propagation
+      // Source 2: CelesTrak GP JSON + SGP4 propagation
       try {
         if (typeof satellite !== 'undefined') {
-          const satRes = await fetch('https://celestrak.org/NORAD/elements/gp.php?GROUP=STATIONS&FORMAT=JSON');
-          if (satRes.ok) {
-            const gpList = await satRes.json();
-            if (Array.isArray(gpList) && gpList.length) {
+          const res = await fetch('https://celestrak.org/NORAD/elements/gp.php?GROUP=STATIONS&FORMAT=JSON');
+          if (res.ok) {
+            const rows = await res.json();
+            if (Array.isArray(rows) && rows.length) {
               const now = new Date();
               const gmst = satellite.gstime(now);
               const sats = [];
-              for (const item of gpList.slice(0, 25)) {
+              for (const row of rows.slice(0, 25)) {
                 try {
                   const satrec = satellite.json2satrec({
-                    OBJECT_NAME: item.OBJECT_NAME,
-                    OBJECT_ID: item.OBJECT_ID,
-                    EPOCH: item.EPOCH,
-                    MEAN_MOTION: Number(item.MEAN_MOTION),
-                    ECCENTRICITY: Number(item.ECCENTRICITY),
-                    INCLINATION: Number(item.INCLINATION),
-                    RA_OF_ASC_NODE: Number(item.RA_OF_ASC_NODE),
-                    ARG_OF_PERICENTER: Number(item.ARG_OF_PERICENTER),
-                    MEAN_ANOMALY: Number(item.MEAN_ANOMALY),
-                    BSTAR: Number(item.BSTAR || 0),
-                    MEAN_MOTION_DOT: Number(item.MEAN_MOTION_DOT || 0),
-                    MEAN_MOTION_DDOT: Number(item.MEAN_MOTION_DDOT || 0)
+                    OBJECT_NAME: row.OBJECT_NAME,
+                    OBJECT_ID: row.OBJECT_ID,
+                    EPOCH: row.EPOCH,
+                    MEAN_MOTION: Number(row.MEAN_MOTION),
+                    ECCENTRICITY: Number(row.ECCENTRICITY),
+                    INCLINATION: Number(row.INCLINATION),
+                    RA_OF_ASC_NODE: Number(row.RA_OF_ASC_NODE),
+                    ARG_OF_PERICENTER: Number(row.ARG_OF_PERICENTER),
+                    MEAN_ANOMALY: Number(row.MEAN_ANOMALY),
+                    BSTAR: Number(row.BSTAR || 0),
+                    MEAN_MOTION_DOT: Number(row.MEAN_MOTION_DOT || 0),
+                    MEAN_MOTION_DDOT: Number(row.MEAN_MOTION_DDOT || 0)
                   });
                   const pv = satellite.propagate(satrec, now);
                   if (pv.position && typeof pv.position.x === 'number') {
@@ -785,9 +1052,9 @@
                     const lat = satellite.degreesLat(geo.latitude);
                     if (Number.isFinite(lon) && Number.isFinite(lat)) {
                       sats.push({
-                        title: `${item.OBJECT_NAME} · Alt ${Math.round(geo.height)} km`,
-                        detail: `NORAD ${item.OBJECT_ID || 'LEO'} · CelesTrak Live`,
-                        lon, lat, vx: 0.05, vy: -0.02, kts: 60,
+                        title: `${row.OBJECT_NAME} · ${Math.round(geo.height)} km`,
+                        detail: `NORAD ${row.OBJECT_ID || 'LEO'} · CelesTrak SGP4`,
+                        lon, lat, vx: 0.06, vy: -0.025, kts: 60,
                         url: 'https://celestrak.org/NORAD/elements/'
                       });
                     }
@@ -796,444 +1063,75 @@
               }
               if (sats.length) {
                 TRACKS.satellites = sats;
-                counts.satellites = sats.length;
-                okSources += 1;
-                renderFeedList();
+                ok += 1;
               }
             }
           }
         }
       } catch (_) {}
 
-      liveSourceCount = okSources;
-      updateStatusPill();
-    }
-
-    const canvas = document.getElementById('globe-canvas');
-    const ctx = canvas.getContext('2d');
-    const playerCanvas = document.getElementById('live-player-canvas');
-    const pctx = playerCanvas.getContext('2d');
-    let width = 0, height = 0, baseRadius = 180;
-    let streamFrame = 0;
-    const hitTargets = [];
-
-    function resize() {
-      const dpr = window.devicePixelRatio || 1;
-      width = window.innerWidth;
-      height = window.innerHeight;
-      canvas.width = Math.floor(width * dpr);
-      canvas.height = Math.floor(height * dpr);
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      baseRadius = Math.min(width, height) * 0.36;
-    }
-
-    function project3D(lonDeg, latDeg, cx, cy, r) {
-      const lat = (latDeg * Math.PI) / 180;
-      const lon = ((lonDeg - rotLon) * Math.PI) / 180;
-      const tilt = (rotLat * Math.PI) / 180;
-
-      const x0 = Math.cos(lat) * Math.sin(lon);
-      const y0 = Math.sin(lat);
-      const z0 = Math.cos(lat) * Math.cos(lon);
-
-      const y1 = y0 * Math.cos(tilt) - z0 * Math.sin(tilt);
-      const z1 = y0 * Math.sin(tilt) + z0 * Math.cos(tilt);
-
-      return {
-        x: cx + x0 * r,
-        y: cy - y1 * r,
-        z: z1,
-        visible: z1 >= 0
-      };
-    }
-
-    function isNight(lonDeg, latDeg, now = new Date()) {
-      const start = new Date(Date.UTC(now.getUTCFullYear(), 0, 1));
-      const doy = Math.floor((now - start) / 86400000) + 1;
-      const decl = (23.44 * Math.PI / 180) * Math.sin((2 * Math.PI / 365) * (doy - 81));
-      const utcH = now.getUTCHours() + now.getUTCMinutes() / 60;
-      const subLon = -((utcH - 12) * 15);
-      const ha = ((lonDeg - subLon) * Math.PI) / 180;
-      const lat = (latDeg * Math.PI) / 180;
-      const cosZenith = Math.sin(lat) * Math.sin(decl) + Math.cos(lat) * Math.cos(decl) * Math.cos(ha);
-      return cosZenith < 0;
-    }
-
-    function traceSubdividedRing(ring, cx, cy, r, reliefOffset = 0) {
-      if (!Array.isArray(ring) || ring.length < 3) return false;
-      const pts = [];
-      const maxStepDeg = zoomFactor > 15 ? 2 : 6;
-      for (let i = 0; i < ring.length; i++) {
-        const a = ring[i];
-        const b = ring[(i + 1) % ring.length];
-        if (!Array.isArray(a) || !Array.isArray(b)) continue;
-        const dLon = Math.abs(b[0] - a[0]);
-        const dLat = Math.abs(b[1] - a[1]);
-        const steps = Math.max(1, Math.min(10, Math.ceil(Math.max(dLon, dLat) / maxStepDeg)));
-        for (let s = 0; s < steps; s++) {
-          const t = s / steps;
-          const lon = a[0] + (b[0] - a[0]) * t;
-          const lat = a[1] + (b[1] - a[1]) * t;
-          const p = project3D(lon, lat, cx, cy, r + reliefOffset);
-          pts.push(p);
-        }
-      }
-      if (pts.length < 3) return false;
-
-      let onScreen = false;
-      let frontCount = 0;
-      for (const p of pts) {
-        if (p.z >= 0) {
-          frontCount++;
-          if (p.x >= -150 && p.x <= width + 150 && p.y >= -150 && p.y <= height + 150) {
-            onScreen = true;
+      // Source 3: Open-Meteo Free Weather / Wind Telemetry for Chokepoints
+      try {
+        const wRes = await fetch('https://api.open-meteo.com/v1/forecast?latitude=41.01,26.56,30.02,1.25&longitude=28.98,56.25,32.35,103.82&current=wind_speed_10m');
+        if (wRes.ok) {
+          const wData = await wRes.json();
+          const list = Array.isArray(wData) ? wData : [wData];
+          if (list.length && list[0]?.current) {
+            list.forEach((entry, idx) => {
+              const kt = Math.round((entry?.current?.wind_speed_10m || 15) * 0.539957);
+              if (TRACKS.maritime[idx]) {
+                TRACKS.maritime[idx].kts = kt;
+                TRACKS.maritime[idx].detail = `${TRACKS.maritime[idx].detail.split('·')[0].trim()} · ${kt} kt wind`;
+              }
+            });
+            ok += 1;
           }
         }
-      }
-      if (frontCount < 3 || !onScreen) return false;
+      } catch (_) {}
 
-      ctx.beginPath();
-      let started = false;
-      for (const p of pts) {
-        if (p.z < 0) {
-          started = false;
-          continue;
-        }
-        if (!started) {
-          ctx.moveTo(p.x, p.y);
-          started = true;
-        } else {
-          ctx.lineTo(p.x, p.y);
-        }
-      }
-      if (frontCount === pts.length) ctx.closePath();
-      return true;
+      liveApisOk = ok;
+      renderFeedDigest();
+      syncDataSources();
     }
 
-    function drawLivePlayerFrame() {
-      const pw = playerCanvas.width;
-      const ph = playerCanvas.height;
-      pctx.fillStyle = '#040d1b';
-      pctx.fillRect(0, 0, pw, ph);
+    const pCanvas = document.getElementById('live-player-canvas');
+    const pctx = pCanvas.getContext('2d');
 
-      const shift = activeStream.playing ? streamFrame * 1.4 : 0;
+    function drawInspectorCanvas() {
+      const w = pCanvas.width;
+      const h = pCanvas.height;
+      pctx.fillStyle = '#040c1a';
+      pctx.fillRect(0, 0, w, h);
 
-      const skyGrad = pctx.createLinearGradient(0, 0, 0, ph);
-      if (basemapMode === 'carto_light') {
-        skyGrad.addColorStop(0, '#cbd5e1');
-        skyGrad.addColorStop(0.55, '#e2e8f0');
-        skyGrad.addColorStop(1, '#94a3b8');
-      } else if (enableSatelliteImagery && basemapMode === 'satellite') {
-        skyGrad.addColorStop(0, '#091f3d');
-        skyGrad.addColorStop(0.55, '#143c5e');
-        skyGrad.addColorStop(1, '#1b3b2b');
-      } else {
-        skyGrad.addColorStop(0, '#0f172a');
-        skyGrad.addColorStop(0.55, '#1e293b');
-        skyGrad.addColorStop(1, '#0b192c');
-      }
-      pctx.fillStyle = skyGrad;
-      pctx.fillRect(0, 0, pw, ph);
-
-      pctx.strokeStyle = 'rgba(56, 189, 248, 0.18)';
+      const shift = streamPlaying ? streamFrame * 1.5 : 0;
+      pctx.strokeStyle = 'rgba(56, 189, 248, 0.16)';
       pctx.lineWidth = 1;
-      for (let x = 0; x < pw; x += 25) {
-        const gx = ((x + shift * 0.4) % pw + pw) % pw;
-        pctx.beginPath();
-        pctx.moveTo(gx, 0);
-        pctx.lineTo(gx, ph);
-        pctx.stroke();
+      for (let x = 0; x < w; x += 26) {
+        const gx = ((x + shift * 0.5) % w + w) % w;
+        pctx.beginPath(); pctx.moveTo(gx, 0); pctx.lineTo(gx, h); pctx.stroke();
       }
-      for (let y = 0; y < ph; y += 22) {
-        pctx.beginPath();
-        pctx.moveTo(0, y);
-        pctx.lineTo(pw, y);
-        pctx.stroke();
+      for (let y = 0; y < h; y += 24) {
+        pctx.beginPath(); pctx.moveTo(0, y); pctx.lineTo(w, y); pctx.stroke();
       }
 
-      pctx.strokeStyle = activeStream.color || '#38bdf8';
+      pctx.strokeStyle = selectedItem.color || '#38bdf8';
       pctx.lineWidth = 2;
       pctx.beginPath();
-      for (let x = 0; x <= pw; x += 6) {
-        const y = ph * 0.62 + Math.sin((x + shift * 2.2) * 0.04) * 10 + Math.cos((x - shift) * 0.09) * 4;
-        if (x === 0) pctx.moveTo(x, y);
-        else pctx.lineTo(x, y);
+      for (let x = 0; x <= w; x += 6) {
+        const y = h * 0.58 + Math.sin((x + shift * 2.2) * 0.04) * 11;
+        if (x === 0) pctx.moveTo(x, y); else pctx.lineTo(x, y);
       }
       pctx.stroke();
 
-      const rx = pw * 0.5 + Math.sin(shift * 0.03) * 28;
-      const ry = ph * 0.52 + Math.cos(shift * 0.025) * 10;
-      pctx.strokeStyle = '#facc15';
-      pctx.lineWidth = 1.4;
-      pctx.strokeRect(rx - 14, ry - 14, 28, 28);
-
-      const scanY = ((shift * 1.8) % ph + ph) % ph;
-      pctx.fillStyle = 'rgba(56, 189, 248, 0.12)';
-      pctx.fillRect(0, scanY, pw, 6);
-
-      pctx.fillStyle = basemapMode === 'carto_light' ? '#0f172a' : '#e2e8f0';
+      pctx.fillStyle = '#e2e8f0';
       pctx.font = '600 10px ui-monospace, SFMono-Regular, Menlo, monospace';
-      const ts = new Date().toISOString().slice(11, 19) + ' UTC';
-      pctx.fillText(`${activeStream.lat.toFixed(2)}°, ${activeStream.lon.toFixed(2)}° · ${ts}`, 8, ph - 8);
+      pctx.fillText(`${selectedItem.lat.toFixed(2)}°, ${selectedItem.lon.toFixed(2)}° · ${new Date().toISOString().slice(11, 19)} UTC`, 8, h - 8);
     }
 
-    function drawGlobe() {
-      ctx.clearRect(0, 0, width, height);
-      hitTargets.length = 0;
-
-      const cx = width * 0.56;
-      const cy = height * 0.5;
-      const r = Math.max(80, baseRadius * zoomFactor);
-
-      if (enable3DRelief && r < Math.max(width, height) * 1.4) {
-        const glow = ctx.createRadialGradient(cx, cy, r * 0.9, cx, cy, r * 1.18);
-        glow.addColorStop(0, 'rgba(56, 189, 248, 0.28)');
-        glow.addColorStop(1, 'rgba(56, 189, 248, 0)');
-        ctx.fillStyle = glow;
-        ctx.beginPath();
-        ctx.arc(cx, cy, r * 1.18, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      const sphereGrad = ctx.createRadialGradient(cx - r * 0.28, cy - r * 0.28, r * 0.05, cx, cy, r);
-      if (basemapMode === 'carto_light') {
-        sphereGrad.addColorStop(0, '#cbd5e1');
-        sphereGrad.addColorStop(0.65, '#94a3b8');
-        sphereGrad.addColorStop(1, '#475569');
-      } else if (basemapMode === 'osm') {
-        sphereGrad.addColorStop(0, '#2563eb');
-        sphereGrad.addColorStop(0.65, '#1d4ed8');
-        sphereGrad.addColorStop(1, '#0f172a');
-      } else if (basemapMode === 'carto_dark') {
-        sphereGrad.addColorStop(0, '#132238');
-        sphereGrad.addColorStop(0.65, '#091220');
-        sphereGrad.addColorStop(1, '#030711');
-      } else if (enableSatelliteImagery) {
-        sphereGrad.addColorStop(0, '#1c4d7a');
-        sphereGrad.addColorStop(0.55, '#0b2545');
-        sphereGrad.addColorStop(1, '#030b17');
-      } else {
-        sphereGrad.addColorStop(0, '#133763');
-        sphereGrad.addColorStop(0.65, '#081a33');
-        sphereGrad.addColorStop(1, '#030b17');
-      }
-      ctx.fillStyle = sphereGrad;
-      ctx.beginPath();
-      ctx.arc(cx, cy, r, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(125, 211, 252, 0.45)';
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
-
-      ctx.save();
-      ctx.beginPath();
-      ctx.arc(cx, cy, r - 0.5, 0, Math.PI * 2);
-      ctx.clip();
-
-      const gridStep = zoomFactor >= 60 ? 1 : zoomFactor >= 15 ? 5 : zoomFactor >= 4 ? 15 : 30;
-      ctx.strokeStyle = basemapMode === 'carto_light' ? 'rgba(15, 23, 42, 0.14)' : 'rgba(148, 163, 184, 0.14)';
-      ctx.lineWidth = 0.7;
-      for (let lat = -80; lat <= 80; lat += gridStep) {
-        ctx.beginPath();
-        let started = false;
-        for (let lon = -180; lon <= 180; lon += Math.max(1, gridStep / 3)) {
-          const p = project3D(lon, lat, cx, cy, r);
-          if (!p.visible || p.x < -100 || p.x > width + 100 || p.y < -100 || p.y > height + 100) {
-            started = false;
-            continue;
-          }
-          if (!started) { ctx.moveTo(p.x, p.y); started = true; }
-          else ctx.lineTo(p.x, p.y);
-        }
-        ctx.stroke();
-      }
-      for (let lon = -180; lon < 180; lon += gridStep) {
-        ctx.beginPath();
-        let started = false;
-        for (let lat = -84; lat <= 84; lat += Math.max(1, gridStep / 3)) {
-          const p = project3D(lon, lat, cx, cy, r);
-          if (!p.visible || p.x < -100 || p.x > width + 100 || p.y < -100 || p.y > height + 100) {
-            started = false;
-            continue;
-          }
-          if (!started) { ctx.moveTo(p.x, p.y); started = true; }
-          else ctx.lineTo(p.x, p.y);
-        }
-        ctx.stroke();
-      }
-
-      const now = new Date();
-      const reliefLift = enable3DRelief ? Math.min(8, 2.2 * Math.sqrt(Math.max(1, zoomFactor))) : 0;
-
-      for (const poly of countryPolys) {
-        for (const ring of poly.rings) {
-          const night = state.day_night && isNight(poly.lon, poly.lat, now);
-          if (reliefLift > 0 && traceSubdividedRing(ring, cx, cy, r, 0)) {
-            ctx.fillStyle = night ? 'rgba(9, 16, 30, 0.92)' : 'rgba(15, 34, 58, 0.85)';
-            ctx.fill();
-          }
-          if (!traceSubdividedRing(ring, cx, cy, r, reliefLift)) continue;
-          if (night) {
-            ctx.fillStyle = 'rgba(15, 26, 46, 0.92)';
-          } else if (basemapMode === 'carto_light') {
-            ctx.fillStyle = 'rgba(241, 245, 249, 0.92)';
-          } else if (basemapMode === 'osm') {
-            ctx.fillStyle = 'rgba(134, 239, 172, 0.78)';
-          } else if (basemapMode === 'carto_dark') {
-            ctx.fillStyle = 'rgba(30, 41, 59, 0.9)';
-          } else if (enableSatelliteImagery) {
-            ctx.fillStyle = 'rgba(36, 78, 66, 0.88)';
-          } else {
-            ctx.fillStyle = 'rgba(28, 63, 106, 0.9)';
-          }
-          ctx.fill();
-          ctx.strokeStyle = basemapMode === 'carto_light' ? 'rgba(51, 65, 85, 0.65)' : 'rgba(125, 211, 252, 0.65)';
-          ctx.lineWidth = zoomFactor >= 10 ? 1.3 : 0.85;
-          ctx.stroke();
-        }
-      }
-
-      if (zoomFactor >= 2.2) {
-        for (const st of statePolys) {
-          for (const ring of st.rings) {
-            if (!traceSubdividedRing(ring, cx, cy, r, reliefLift)) continue;
-            ctx.strokeStyle = basemapMode === 'carto_light' ? 'rgba(71, 85, 105, 0.55)' : 'rgba(186, 230, 253, 0.42)';
-            ctx.lineWidth = 0.8;
-            ctx.stroke();
-          }
-        }
-      }
-
-      if (state.rain_controls && rainIntensity > 0) {
-        ctx.fillStyle = `rgba(56, 189, 248, ${0.14 * rainIntensity})`;
-        ctx.beginPath();
-        ctx.arc(cx + r * 0.12, cy - r * 0.06, r * 0.3, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      if (state.cables) {
-        ctx.strokeStyle = '#22d3ee';
-        ctx.lineWidth = zoomFactor >= 10 ? 2.4 : 1.8;
-        for (const line of CABLES) {
-          ctx.beginPath();
-          let started = false;
-          for (const [lon, lat] of line) {
-            const p = project3D(lon, lat, cx, cy, r + reliefLift);
-            if (!p.visible) { started = false; continue; }
-            if (!started) { ctx.moveTo(p.x, p.y); started = true; }
-            else ctx.lineTo(p.x, p.y);
-          }
-          ctx.stroke();
-        }
-      }
-
-      if (showLabels && zoomFactor >= 1.05) {
-        const fontSize = Math.round(Math.min(18, Math.max(10, 10 + Math.log2(zoomFactor) * 1.3)));
-        ctx.font = `600 ${fontSize}px ui-sans-serif, system-ui, sans-serif`;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        for (const c of countryPolys) {
-          if (!c.name) continue;
-          const p = project3D(c.lon, c.lat, cx, cy, r + reliefLift);
-          if (!p.visible || p.z < 0.22) continue;
-          if (p.x < -80 || p.x > width + 80 || p.y < -40 || p.y > height + 40) continue;
-          ctx.lineWidth = 3;
-          ctx.strokeStyle = 'rgba(3, 7, 17, 0.9)';
-          ctx.strokeText(c.name, p.x, p.y);
-          ctx.fillStyle = '#f8fafc';
-          ctx.fillText(c.name, p.x, p.y);
-        }
-      }
-
-      if (showLabels && zoomFactor >= 2.2) {
-        ctx.font = '600 10.5px ui-sans-serif, system-ui, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        for (const st of STATES_AND_PROVINCES) {
-          const p = project3D(st.lon, st.lat, cx, cy, r + reliefLift);
-          if (!p.visible || p.z < 0.25) continue;
-          if (p.x < -80 || p.x > width + 80 || p.y < -40 || p.y > height + 40) continue;
-          ctx.lineWidth = 2.6;
-          ctx.strokeStyle = 'rgba(3, 7, 17, 0.92)';
-          ctx.strokeText(st.name, p.x, p.y);
-          ctx.fillStyle = '#93c5fd';
-          ctx.fillText(st.name, p.x, p.y);
-        }
-      }
-
-      if (showLabels && zoomFactor >= 3.5) {
-        ctx.font = '600 11px ui-sans-serif, system-ui, sans-serif';
-        ctx.textAlign = 'left';
-        ctx.textBaseline = 'middle';
-        for (const city of CITIES_AND_HUBS) {
-          const p = project3D(city.lon, city.lat, cx, cy, r + reliefLift);
-          if (!p.visible || p.z < 0.25) continue;
-          if (p.x < -80 || p.x > width + 80 || p.y < -40 || p.y > height + 40) continue;
-          ctx.fillStyle = '#fde047';
-          ctx.beginPath();
-          ctx.arc(p.x, p.y, 2.8, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.lineWidth = 2.8;
-          ctx.strokeStyle = 'rgba(3, 7, 17, 0.92)';
-          ctx.strokeText(city.name, p.x + 6, p.y);
-          ctx.fillStyle = '#fef08a';
-          ctx.fillText(city.name, p.x + 6, p.y);
-        }
-      }
-
-      for (const def of LAYER_DEFS) {
-        if (!state[def.key]) continue;
-        const pts = TRACKS[def.key];
-        if (!Array.isArray(pts)) continue;
-        for (const item of pts) {
-          if (state.wind_controls && typeof item.kts === 'number' && item.kts < windFilterKt) continue;
-          const elev = def.key === 'satellites' ? reliefLift + 12 : reliefLift;
-          const p = project3D(item.lon, item.lat, cx, cy, r + elev);
-          if (!p.visible) continue;
-          if (p.x < -40 || p.x > width + 40 || p.y < -40 || p.y > height + 40) continue;
-
-          const rad = zoomFactor >= 20 ? 7.5 : zoomFactor >= 4 ? 6.5 : 5.2;
-          ctx.beginPath();
-          ctx.arc(p.x, p.y, rad, 0, Math.PI * 2);
-          ctx.fillStyle = def.color;
-          ctx.fill();
-          ctx.lineWidth = 1.5;
-          ctx.strokeStyle = '#030711';
-          ctx.stroke();
-
-          if (zoomFactor >= 8 && showLabels) {
-            ctx.font = '600 11px ui-sans-serif, system-ui, sans-serif';
-            ctx.textAlign = 'left';
-            ctx.textBaseline = 'middle';
-            ctx.lineWidth = 3;
-            ctx.strokeStyle = 'rgba(3, 7, 17, 0.92)';
-            ctx.strokeText(item.title, p.x + rad + 5, p.y);
-            ctx.fillStyle = def.color;
-            ctx.fillText(item.title, p.x + rad + 5, p.y);
-          }
-
-          hitTargets.push({
-            x: p.x,
-            y: p.y,
-            r: rad + 7,
-            layerLabel: def.label,
-            title: item.title,
-            detail: item.detail,
-            lon: item.lon,
-            lat: item.lat,
-            url: item.url,
-            color: def.color
-          });
-        }
-      }
-
-      ctx.restore();
-    }
-
-    function stepTracks() {
-      const mobileKeys = ['maritime', 'satellites', 'sdk_sea', 'sdk_air', 'sdk_naval'];
-      for (const key of mobileKeys) {
-        for (const t of TRACKS[key] || []) {
+    function stepMobileTracks() {
+      const keys = ['maritime', 'satellites', 'sdk_sea', 'sdk_air', 'sdk_naval'];
+      for (const k of keys) {
+        for (const t of TRACKS[k] || []) {
           if (typeof t.vx === 'number') {
             t.lon += t.vx;
             if (t.lon > 180) t.lon = -180;
@@ -1248,150 +1146,125 @@
           }
         }
       }
+      syncDataSources();
     }
 
-    let isDragging = false, lastX = 0, lastY = 0;
-    canvas.addEventListener('pointerdown', (e) => {
-      isDragging = true;
-      lastX = e.clientX;
-      lastY = e.clientY;
-    });
-    window.addEventListener('pointermove', (e) => {
-      if (!isDragging) return;
-      const dx = e.clientX - lastX;
-      const dy = e.clientY - lastY;
-      lastX = e.clientX;
-      lastY = e.clientY;
-      const dragScale = 0.32 / Math.max(1, zoomFactor * 0.75);
-      rotLon -= dx * dragScale;
-      rotLat = Math.max(-80, Math.min(80, rotLat + dy * dragScale));
-    });
-    window.addEventListener('pointerup', () => { isDragging = false; });
-
-    canvas.addEventListener('click', (e) => {
-      const rect = canvas.getBoundingClientRect();
-      const x = e.clientX - rect.left;
-      const y = e.clientY - rect.top;
-      for (let i = hitTargets.length - 1; i >= 0; i--) {
-        const h = hitTargets[i];
-        if (Math.hypot(x - h.x, y - h.y) <= h.r) {
-          openInspectorItem(
-            h.title,
-            `${h.layerLabel} · ${h.lat.toFixed(3)}°, ${h.lon.toFixed(3)}°`,
-            h.detail,
-            h.url,
-            h.lon,
-            h.lat,
-            Math.max(targetZoom, 24.0),
-            h.layerLabel,
-            h.color
-          );
-          return;
-        }
-      }
-    });
-
-    function updateZoomDisplay() {
-      const label = zoomFactor >= 10 ? `${Math.round(zoomFactor)}x` : `${zoomFactor.toFixed(1)}x`;
-      document.getElementById('zoom-readout').textContent = label;
+    function setupStackTabs() {
+      const view = document.getElementById('stack-code-view');
+      view.textContent = STACK_SNIPPETS.js;
+      document.querySelectorAll('.stack-tab').forEach(btn => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('.stack-tab').forEach(b => b.classList.remove('active-btn'));
+          btn.classList.add('active-btn');
+          view.textContent = STACK_SNIPPETS[btn.getAttribute('data-lang')] || STACK_SNIPPETS.js;
+        });
+      });
     }
 
-    canvas.addEventListener('wheel', (e) => {
-      e.preventDefault();
-      const step = e.deltaY < 0 ? 1.25 : 0.8;
-      targetZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, targetZoom * step));
-    }, { passive: false });
+    map.on('load', () => {
+      ensureOverlayLayers();
+      fetchLiveTelemetry();
+    });
 
-    document.getElementById('btn-zoom-in').addEventListener('click', () => {
-      targetZoom = Math.min(MAX_ZOOM, targetZoom * 1.6);
+    map.on('style.load', () => {
+      ensureOverlayLayers();
     });
-    document.getElementById('btn-zoom-out').addEventListener('click', () => {
-      targetZoom = Math.max(MIN_ZOOM, targetZoom * 0.625);
+
+    map.on('move', updateHudMetrics);
+
+    map.on('click', 'osint-tracks-circle', (e) => {
+      const f = e.features?.[0];
+      if (!f) return;
+      const coords = f.geometry.coordinates.slice();
+      openInspector({
+        title: f.properties?.title || 'Telemetry Node',
+        layerLabel: f.properties?.layerLabel || 'Layer',
+        detail: f.properties?.detail || '',
+        lon: coords[0],
+        lat: coords[1],
+        url: f.properties?.url || 'https://earthquake.usgs.gov/earthquakes/map/',
+        color: f.properties?.color || '#38bdf8'
+      });
     });
-    document.getElementById('btn-zoom-100').addEventListener('click', () => {
-      setTargetZoom(100.0);
-    });
-    document.getElementById('btn-zoom-300').addEventListener('click', () => {
-      setTargetZoom(300.0);
-    });
-    document.getElementById('btn-world').addEventListener('click', () => {
-      rotLon = 29.0; rotLat = 35.0; targetZoom = 1.0;
-    });
-    document.getElementById('btn-spin').addEventListener('click', (e) => {
-      autoRotate = !autoRotate;
-      e.currentTarget.classList.toggle('active-btn', autoRotate);
-    });
-    document.getElementById('btn-3d-relief').addEventListener('click', (e) => {
-      enable3DRelief = !enable3DRelief;
-      e.currentTarget.classList.toggle('active-btn', enable3DRelief);
-    });
-    document.getElementById('btn-sat-mode').addEventListener('click', (e) => {
-      enableSatelliteImagery = !enableSatelliteImagery;
-      if (enableSatelliteImagery && basemapMode !== 'satellite') {
-        basemapMode = 'satellite';
-        document.getElementById('basemap-select').value = 'satellite';
-      }
-      e.currentTarget.classList.toggle('active-btn', enableSatelliteImagery);
-    });
+
+    map.on('mouseenter', 'osint-tracks-circle', () => { map.getCanvas().style.cursor = 'pointer'; });
+    map.on('mouseleave', 'osint-tracks-circle', () => { map.getCanvas().style.cursor = ''; });
+
     document.getElementById('basemap-select').addEventListener('change', (e) => {
-      basemapMode = e.target.value;
-      enableSatelliteImagery = basemapMode === 'satellite';
-      document.getElementById('btn-sat-mode').classList.toggle('active-btn', enableSatelliteImagery);
+      currentBasemap = e.target.value;
+      map.setStyle(BASEMAP_STYLES[currentBasemap]);
     });
+
+    document.getElementById('region-filter').addEventListener('input', (e) => {
+      renderFeedDigest();
+      const q = e.target.value.trim().toLowerCase();
+      if (!q) return;
+      const match = QUICK_PLACES.find(p => p.name.toLowerCase().includes(q));
+      if (match) {
+        map.flyTo({ center: [match.lon, match.lat], zoom: match.zoom, duration: 800 });
+      }
+    });
+
+    document.getElementById('btn-reset').addEventListener('click', () => {
+      map.flyTo({ center: [28.98, 41.01], zoom: 1.8, pitch: pitch3D ? 45 : 0, bearing: 0, duration: 800 });
+    });
+
+    document.getElementById('btn-3d').addEventListener('click', (e) => {
+      pitch3D = !pitch3D;
+      e.currentTarget.classList.toggle('active-btn', pitch3D);
+      map.easeTo({ pitch: pitch3D ? 45 : 0, duration: 500 });
+    });
+
     document.getElementById('btn-all-on').addEventListener('click', () => {
-      LAYER_DEFS.forEach(d => { state[d.key] = true; });
-      applyVisibilityUI();
+      LAYER_DEFS.forEach(d => { layerState[d.key] = true; });
+      applyLayerUi();
     });
-    document.getElementById('btn-labels').addEventListener('click', (e) => {
-      showLabels = !showLabels;
-      e.currentTarget.classList.toggle('active-btn', showLabels);
-    });
+
     document.getElementById('btn-share').addEventListener('click', () => {
       syncUrlQuery();
       navigator.clipboard?.writeText(window.location.href).catch(() => {});
     });
+
+    document.getElementById('btn-refresh-feeds').addEventListener('click', fetchLiveTelemetry);
+
     document.getElementById('btn-close-inspector').addEventListener('click', () => {
       document.getElementById('inspector-card').classList.remove('open');
     });
+
     document.getElementById('btn-play-toggle').addEventListener('click', () => {
-      activeStream.playing = !activeStream.playing;
-      syncPlayButton();
+      streamPlaying = !streamPlaying;
+      syncStreamUi();
     });
+
     document.getElementById('wind-scale').addEventListener('input', (e) => {
-      windFilterKt = Number(e.target.value);
-      document.getElementById('wind-val').textContent = `${windFilterKt} kt`;
+      windThresholdKt = Number(e.target.value);
+      document.getElementById('wind-val').textContent = `${windThresholdKt} kt`;
+      syncDataSources();
     });
+
     document.getElementById('rain-opacity').addEventListener('input', (e) => {
-      rainIntensity = Number(e.target.value);
-      document.getElementById('rain-val').textContent = `${Math.round(rainIntensity * 100)}%`;
+      rainOpacity = Number(e.target.value);
+      document.getElementById('rain-val').textContent = `${Math.round(rainOpacity * 100)}%`;
+      if (map.getLayer('osint-night-fill')) {
+        map.setPaintProperty('osint-night-fill', 'fill-opacity', Math.min(0.65, rainOpacity * 0.55));
+      }
     });
 
-    window.addEventListener('resize', resize);
-    resize();
-    buildControls();
-    loadGeoBoundaries();
-    loadLiveFeeds();
-    drawLivePlayerFrame();
+    buildLayerControls();
+    setupStackTabs();
+    renderFeedDigest();
+    renderQuickNodes();
+    updateHudMetrics();
 
-    setInterval(stepTracks, 800);
-    setInterval(loadLiveFeeds, 60000);
+    setInterval(stepMobileTracks, 1200);
+    setInterval(fetchLiveTelemetry, 60000);
 
-    function loop() {
-      if (autoRotate && !isDragging) {
-        rotLon = (rotLon + 0.06 / Math.max(1, zoomFactor * 0.5)) % 360;
-      }
-      if (activeStream.playing) {
-        streamFrame += 1;
-      }
-      if (Math.abs(targetZoom - zoomFactor) > 0.001) {
-        zoomFactor += (targetZoom - zoomFactor) * 0.18;
-        updateZoomDisplay();
-      }
-      drawGlobe();
-      drawLivePlayerFrame();
-      requestAnimationFrame(loop);
+    function frameLoop() {
+      if (streamPlaying) streamFrame += 1;
+      drawInspectorCanvas();
+      requestAnimationFrame(frameLoop);
     }
-    requestAnimationFrame(loop);
+    requestAnimationFrame(frameLoop);
   </script>
 </body>
 </html>
