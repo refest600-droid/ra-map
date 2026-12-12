@@ -12,8 +12,6 @@
     :root {
       --bg: #050911;
       --ocean: #07111f;
-      --land: #132238;
-      --border-land: #2b4c74;
       --panel: rgba(9, 15, 27, 0.92);
       --border: rgba(148, 163, 184, 0.22);
       --text: #e2e8f0;
@@ -31,7 +29,7 @@
     }
     #hud {
       position: fixed; top: 12px; left: 12px; z-index: 10;
-      width: 320px; max-height: calc(100vh - 48px); overflow-y: auto;
+      width: 325px; max-height: calc(100vh - 48px); overflow-y: auto;
       background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
       padding: 12px; backdrop-filter: blur(8px);
       box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
@@ -68,8 +66,10 @@
     .sub-controls input[type="range"] { width: 100%; }
     .feed-box { margin-top: 10px; border-top: 1px solid var(--border); padding-top: 8px; }
     .feed-title { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin-bottom: 6px; }
-    .feed-item { font-size: 12px; padding: 5px 0; border-bottom: 1px solid rgba(148, 163, 184, 0.1); }
-    .feed-item a { color: var(--accent); text-decoration: none; }
-    .preview-card {
-      position: fixed; right: 12px; top: 12px; z-index: 10; width: 265px;
-      background: var(--
+    .feed-item {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      font-size: 12px; padding: 6px 8px; margin-bottom: 4px; border-radius: 6px;
+      background: rgba(15, 23, 42, 0.72); border: 1px solid rgba(148, 163, 184, 0.12);
+    }
+    .feed-item a { color: var(--accent); text-decoration: none; font-weight: 500; }
+    .feed-item a:hover
