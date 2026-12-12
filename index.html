@@ -6,48 +6,61 @@
   <title>RA-MAP — Global OSINT Situational Awareness</title>
   <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/topojson-client@3.1.0/dist/topojson-client.min.js"></script>
   <script src="https://unpkg.com/satellite.js@5.0.0/dist/satellite.min.js"></script>
   <style>
     :root {
-      --bg: #070b12;
-      --panel: rgba(11, 17, 29, 0.9);
+      --bg: #050911;
+      --ocean: #07111f;
+      --land: #132238;
+      --border-land: #2b4c74;
+      --panel: rgba(9, 15, 27, 0.92);
       --border: rgba(148, 163, 184, 0.22);
       --text: #e2e8f0;
       --muted: #94a3b8;
       --accent: #38bdf8;
       --ok: #22c55e;
-      --warn: #f59e0b;
-      --alert: #ef4444;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    html, body, #map { width: 100%; height: 100%; background: var(--bg); color: var(--text); font-family: ui-sans-serif, system-ui, -apple-system, sans-serif; }
+    html, body, #map {
+      width: 100%; height: 100%;
+      background: var(--ocean);
+      color: var(--text);
+      font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
+      overflow: hidden;
+    }
     #hud {
       position: fixed; top: 12px; left: 12px; z-index: 10;
-      width: 310px; max-height: calc(100vh - 54px); overflow-y: auto;
+      width: 320px; max-height: calc(100vh - 48px); overflow-y: auto;
       background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
       padding: 12px; backdrop-filter: blur(8px);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
     }
     .hud-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
     .brand { font-weight: 700; letter-spacing: 0.08em; font-size: 14px; color: var(--accent); }
-    .status-pill { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: rgba(34, 197, 94, 0.16); color: var(--ok); border: 1px solid rgba(34, 197, 94, 0.35); }
+    .status-pill {
+      font-size: 10px; padding: 2px 7px; border-radius: 999px;
+      background: rgba(34, 197, 94, 0.16); color: var(--ok);
+      border: 1px solid rgba(34, 197, 94, 0.35);
+    }
     .toolbar { display: flex; gap: 6px; margin-bottom: 10px; flex-wrap: wrap; }
     button {
       background: rgba(30, 41, 59, 0.9); color: var(--text); border: 1px solid var(--border);
       border-radius: 6px; padding: 5px 9px; font-size: 12px; cursor: pointer;
     }
-    button:hover { border-color: var(--accent); }
+    button:hover { border-color: var(--accent); background: rgba(14, 116, 144, 0.25); }
     .layer-list { display: grid; grid-template-columns: 1fr; gap: 4px; }
     .layer-row {
       display: flex; align-items: center; justify-content: space-between;
-      padding: 5px 8px; border-radius: 6px; background: rgba(15, 23, 42, 0.75);
-      border: 1px solid transparent; font-size: 12px; cursor: pointer;
+      padding: 5px 8px; border-radius: 6px; background: rgba(15, 23, 42, 0.8);
+      border: 1px solid transparent; font-size: 12px; cursor: pointer; user-select: none;
     }
     .layer-row.active { border-color: rgba(56, 189, 248, 0.45); background: rgba(14, 116, 144, 0.22); }
     .layer-left { display: flex; align-items: center; gap: 8px; }
     .dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
     .sub-controls {
       margin: 6px 0 8px; padding: 8px; border-radius: 8px;
-      background: rgba(15, 23, 42, 0.9); border: 1px solid var(--border);
+      background: rgba(15, 23, 42, 0.92); border: 1px solid var(--border);
       font-size: 12px; display: none;
     }
     .sub-controls.open { display: block; }
@@ -58,428 +71,5 @@
     .feed-item { font-size: 12px; padding: 5px 0; border-bottom: 1px solid rgba(148, 163, 184, 0.1); }
     .feed-item a { color: var(--accent); text-decoration: none; }
     .preview-card {
-      position: fixed; right: 12px; top: 12px; z-index: 10; width: 250px;
-      background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
-      padding: 10px; display: none; backdrop-filter: blur(8px);
-    }
-    .preview-card.open { display: block; }
-    .preview-card h4 { font-size: 13px; margin-bottom: 4px; }
-    .preview-card p { font-size: 11px; color: var(--muted); margin-bottom: 8px; }
-    .preview-sim {
-      height: 110px; border-radius: 6px;
-      background: repeating-linear-gradient(45deg, #0f172a, #0f172a 10px, #1e293b 10px, #1e293b 20px);
-      display: flex; align-items: center; justify-content: center; font-size: 11px; color: var(--accent);
-      border: 1px solid var(--border);
-    }
-    #footer-bar {
-      position: fixed; bottom: 0; left: 0; right: 0; height: 28px; z-index: 10;
-      background: rgba(7, 11, 18, 0.92); border-top: 1px solid var(--border);
-      display: flex; align-items: center; justify-content: space-between;
-      padding: 0 12px; font-size: 11px; color: var(--muted);
-    }
-    #footer-bar a { color: var(--accent); text-decoration: none; }
-  </style>
-</head>
-<body>
-  <div id="map"></div>
-
-  <aside id="hud">
-    <div class="hud-header">
-      <span class="brand">RA-MAP // GLOBAL OSINT</span>
-      <span id="aoi-status" class="status-pill">GLOBAL AOI ACTIVE</span>
-    </div>
-    <div class="toolbar">
-      <button id="btn-world" type="button">Full World</button>
-      <button id="btn-all-on" type="button">All Layers</button>
-      <button id="btn-share" type="button">Copy Link</button>
-    </div>
-
-    <div id="layer-list" class="layer-list"></div>
-
-    <div id="panel-wind" class="sub-controls">
-      <label>Wind Vector Scale: <span id="wind-val">1.0x</span></label>
-      <input id="wind-scale" type="range" min="0.2" max="3" step="0.1" value="1" />
-    </div>
-
-    <div id="panel-rain" class="sub-controls">
-      <label>Radar Opacity: <span id="rain-val">65%</span></label>
-      <input id="rain-opacity" type="range" min="0" max="1" step="0.05" value="0.65" />
-    </div>
-
-    <div id="panel-news" class="feed-box" style="display:none;">
-      <div class="feed-title">Live OSINT &amp; News Feed</div>
-      <div id="news-items"></div>
-    </div>
-  </aside>
-
-  <div id="preview-card" class="preview-card">
-    <h4 id="preview-title">Camera Feed</h4>
-    <p id="preview-meta">Global Node</p>
-    <div id="preview-box" class="preview-sim">STREAM TELEMETRY READY</div>
-  </div>
-
-  <footer id="footer-bar">
-    <span>Global Coverage: All Continents · No Bounding Box Required</span>
-    <span>DNS: <a href="https://freedns.afraid.org/" rel="noopener noreferrer">Free DNS</a></span>
-  </footer>
-
-  <script>
-    const LAYER_DEFS = [
-      { key: 'maritime', label: 'Maritime Vessels', color: '#38bdf8', type: 'circle' },
-      { key: 'satellites', label: 'Orbital Satellites', color: '#a855f7', type: 'circle' },
-      { key: 'cctv', label: 'CCTV Nodes', color: '#f97316', type: 'circle' },
-      { key: 'cctv_previews', label: 'CCTV Previews', color: '#fb923c', type: 'toggle-only' },
-      { key: 'live_news', label: 'Live News Feed', color: '#f43f5e', type: 'toggle-only' },
-      { key: 'earthquakes', label: 'Seismic / Earthquakes', color: '#eab308', type: 'circle' },
-      { key: 'global_incidents', label: 'Global Incidents', color: '#ef4444', type: 'circle' },
-      { key: 'day_night', label: 'Day / Night Terminator', color: '#64748b', type: 'fill' },
-      { key: 'cables', label: 'Subsea Cables', color: '#06b6d4', type: 'line' },
-      { key: 'sdk_sea', label: 'SDK Sea Telemetry', color: '#0ea5e9', type: 'circle' },
-      { key: 'sdk_air', label: 'SDK Air Telemetry', color: '#22c55e', type: 'circle' },
-      { key: 'sdk_naval', label: 'SDK Naval Tracks', color: '#ec4899', type: 'circle' },
-      { key: 'wind_controls', label: 'Wind Controls', color: '#2dd4bf', type: 'line' },
-      { key: 'rain_controls', label: 'Rain Radar Controls', color: '#60a5fa', type: 'raster' }
-    ];
-
-    const VALID_KEYS = new Set(LAYER_DEFS.map(d => d.key));
-    const state = Object.fromEntries(LAYER_DEFS.map(d => [d.key, false]));
-
-    function parseQueryLayers() {
-      const params = new URLSearchParams(window.location.search);
-      const raw = params.get('layers');
-      if (!raw) {
-        ['earthquakes', 'satellites', 'maritime', 'cables', 'day_night'].forEach(k => { state[k] = true; });
-        return;
-      }
-      const requested = raw.split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
-      for (const key of requested) {
-        if (VALID_KEYS.has(key)) {
-          state[key] = true;
-        }
-      }
-    }
-
-    function syncUrlQuery() {
-      const active = LAYER_DEFS.filter(d => state[d.key]).map(d => d.key);
-      const url = new URL(window.location.href);
-      if (active.length) {
-        url.searchParams.set('layers', active.join(','));
-      } else {
-        url.searchParams.delete('layers');
-      }
-      window.history.replaceState({}, '', url.toString());
-    }
-
-    parseQueryLayers();
-
-    const map = new maplibregl.Map({
-      container: 'map',
-      style: {
-        version: 8,
-        sources: {
-          basemap: {
-            type: 'raster',
-            tiles: ['https://basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'],
-            tileSize: 256,
-            attribution: '&copy; OpenStreetMap &copy; CARTO'
-          }
-        },
-        layers: [
-          { id: 'basemap-layer', type: 'raster', source: 'basemap', minzoom: 0, maxzoom: 19 }
-        ]
-      },
-      center: [0, 15],
-      zoom: 1.25,
-      pitch: 0,
-      bearing: 0,
-      renderWorldCopies: true
-    });
-
-    function buildSeedGeoJSON() {
-      return {
-        maritime: {
-          type: 'FeatureCollection',
-          features: [
-            { type: 'Feature', geometry: { type: 'Point', coordinates: [56.2, 26.5] }, properties: { title: 'Strait of Hormuz Transit' } },
-            { type: 'Feature', geometry: { type: 'Point', coordinates: [103.8, 1.2] }, properties: { title: 'Singapore Strait Vessel' } },
-            { type: 'Feature', geometry: { type: 'Point', coordinates: [32.3, 30.0] }, properties: { title: 'Suez Approach Track' } },
-            { type: 'Feature', geometry: { type: 'Point', coordinates: [-4.5, 35.9] }, properties: { title: 'Strait of Gibraltar Track' } }
-          ]
-        },
-        satellites: {
-          type: 'FeatureCollection',
-          features: [
-            { type: 'Feature', geometry: { type: 'Point', coordinates: [29.0, 41.0] }, properties: { title: 'LEO-COM-04' } },
-            { type: 'Feature', geometry: { type: 'Point', coordinates: [-77.0, 38.9] }, properties: { title: 'EO-SCAN-11' } },
-            { type: 'Feature', geometry: { type: 'Point', coordinates: [139.7, 35.6] }, properties: { title: 'SAR-OBS-02' } }
-          ]
-        },
-        cctv: {
-          type: 'FeatureCollection',
-          features: [
-            { type: 'Feature', geometry: { type: 'Point', coordinates: [28.9784, 41.0082] }, properties: { title: 'Bosphorus Traffic Cam #01' } },
-            { type: 'Feature', geometry: { type: 'Point', coordinates: [-0.1276, 51.5072] }, properties: { title: 'Thames Crossing Cam #07' } },
-            { type: 'Feature', geometry: { type: 'Point', coordinates: [139.6917, 35.6895] }, properties: { title: 'Shinjuku Junction Cam #12' } }
-          ]
-        },
-        earthquakes: {
-          type: 'FeatureCollection',
-          features: [
-            { type: 'Feature', geometry: { type: 'Point', coordinates: [142.3, 38.1] }, properties: { title: 'M4.8 Honshu Offshore' } },
-            { type: 'Feature', geometry: { type: 'Point', coordinates: [-70.6, -33.4] }, properties: { title: 'M5.1 Chile Trench' } },
-            { type: 'Feature', geometry: { type: 'Point', coordinates: [27.0, 37.8] }, properties: { title: 'M4.2 Aegean Fault' } }
-          ]
-        },
-        global_incidents: {
-          type: 'FeatureCollection',
-          features: [
-            { type: 'Feature', geometry: { type: 'Point', coordinates: [36.2, 33.5] }, properties: { title: 'Regional Alert Marker' } },
-            { type: 'Feature', geometry: { type: 'Point', coordinates: [121.5, 25.0] }, properties: { title: 'Taiwan Strait Watchpoint' } }
-          ]
-        },
-        day_night: {
-          type: 'FeatureCollection',
-          features: [
-            {
-              type: 'Feature',
-              geometry: {
-                type: 'Polygon',
-                coordinates: [[[15, -85], [175, -85], [175, 85], [15, 85], [15, -85]]]
-              },
-              properties: { title: 'Solar Terminator Band' }
-            }
-          ]
-        },
-        cables: {
-          type: 'FeatureCollection',
-          features: [
-            {
-              type: 'Feature',
-              geometry: {
-                type: 'LineString',
-                coordinates: [[-74.0, 40.7], [-30.0, 45.0], [-9.1, 38.7], [10.0, 36.8], [32.3, 30.0], [55.0, 25.0], [103.8, 1.3], [139.7, 35.6]]
-              },
-              properties: { title: 'SEA-ME-WE / Transatlantic Trunk' }
-            }
-          ]
-        },
-        sdk_sea: {
-          type: 'FeatureCollection',
-          features: [
-            { type: 'Feature', geometry: { type: 'Point', coordinates: [12.3, 45.4] }, properties: { title: 'Adriatic SDK Sea Beacon' } },
-            { type: 'Feature', geometry: { type: 'Point', coordinates: [-80.1, 25.7] }, properties: { title: 'Florida Straits SDK Sea Beacon' } }
-          ]
-        },
-        sdk_air: {
-          type: 'FeatureCollection',
-          features: [
-            { type: 'Feature', geometry: { type: 'Point', coordinates: [8.5, 50.1] }, properties: { title: 'Frankfurt Corridor SDK Air' } },
-            { type: 'Feature', geometry: { type: 'Point', coordinates: [-87.6, 41.8] }, properties: { title: 'Great Lakes Corridor SDK Air' } }
-          ]
-        },
-        sdk_naval: {
-          type: 'FeatureCollection',
-          features: [
-            { type: 'Feature', geometry: { type: 'Point', coordinates: [44.4, 12.6] }, properties: { title: 'Bab el-Mandeb SDK Naval' } },
-            { type: 'Feature', geometry: { type: 'Point', coordinates: [114.1, 22.3] }, properties: { title: 'South China Sea SDK Naval' } }
-          ]
-        },
-        wind_controls: {
-          type: 'FeatureCollection',
-          features: [
-            {
-              type: 'Feature',
-              geometry: { type: 'LineString', coordinates: [[-40, 35], [-25, 38], [-10, 36]] },
-              properties: { title: 'North Atlantic Jet Stream' }
-            },
-            {
-              type: 'Feature',
-              geometry: { type: 'LineString', coordinates: [[-160, 20], [-140, 23], [-120, 21]] },
-              properties: { title: 'Pacific Trade Flow' }
-            }
-          ]
-        }
-      };
-    }
-
-    async function loadLiveFeeds(seed) {
-      try {
-        const eqRes = await fetch('https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_day.geojson');
-        if (eqRes.ok) {
-          const eqData = await eqRes.json();
-          if (Array.isArray(eqData.features) && eqData.features.length) {
-            seed.earthquakes = {
-              type: 'FeatureCollection',
-              features: eqData.features.slice(0, 150).map(f => ({
-                type: 'Feature',
-                geometry: f.geometry,
-                properties: { title: f.properties?.title || 'USGS Seismic Event' }
-              }))
-            };
-            if (map.getSource('src-earthquakes')) {
-              map.getSource('src-earthquakes').setData(seed.earthquakes);
-            }
-          }
-        }
-      } catch (_) {}
-
-      try {
-        const rvRes = await fetch('https://api.rainviewer.com/public/weather-maps.json');
-        if (rvRes.ok) {
-          const rvData = await rvRes.json();
-          const latest = rvData?.radar?.past?.slice(-1)?.[0]?.path;
-          if (latest && map.getSource('src-rain_controls')) {
-            map.getSource('src-rain_controls').setTiles([`https://tilecache.rainviewer.com${latest}/256/{z}/{x}/{y}/2/1_1.png`]);
-          }
-        }
-      } catch (_) {}
-    }
-
-    function applyLayerVisibility() {
-      for (const def of LAYER_DEFS) {
-        const vis = state[def.key] ? 'visible' : 'none';
-        const layerId = `lyr-${def.key}`;
-        if (map.getLayer(layerId)) {
-          map.setLayoutProperty(layerId, 'visibility', vis); //
-        }
-        const row = document.getElementById(`row-${def.key}`);
-        if (row) row.classList.toggle('active', Boolean(state[def.key]));
-      }
-      document.getElementById('panel-wind').classList.toggle('open', Boolean(state.wind_controls));
-      document.getElementById('panel-rain').classList.toggle('open', Boolean(state.rain_controls));
-      document.getElementById('panel-news').style.display = state.live_news ? 'block' : 'none';
-      document.getElementById('preview-card').classList.toggle('open', Boolean(state.cctv_previews));
-      syncUrlQuery();
-    }
-
-    function renderControls() {
-      const listEl = document.getElementById('layer-list');
-      listEl.innerHTML = '';
-      for (const def of LAYER_DEFS) {
-        const row = document.createElement('div');
-        row.id = `row-${def.key}`;
-        row.className = `layer-row ${state[def.key] ? 'active' : ''}`;
-        row.innerHTML = `
-          <span class="layer-left">
-            <span class="dot" style="background:${def.color}"></span>
-            <span>${def.label}</span>
-          </span>
-          <span>${state[def.key] ? 'ON' : 'OFF'}</span>
-        `;
-        row.addEventListener('click', () => {
-          state[def.key] = !state[def.key];
-          row.lastElementChild.textContent = state[def.key] ? 'ON' : 'OFF';
-          applyLayerVisibility();
-        });
-        listEl.appendChild(row);
-      }
-
-      const newsEl = document.getElementById('news-items');
-      const headlines = [
-        { title: 'Global Maritime & Chokepoint Digest', href: 'https://www.marinetraffic.com/' },
-        { title: 'USGS Latest Global Earthquakes', href: 'https://earthquake.usgs.gov/' },
-        { title: 'CelesTrak Orbital Elements', href: 'https://celestrak.org/' }
-      ];
-      newsEl.innerHTML = headlines.map(h => `<div class="feed-item"><a href="${h.href}" target="_blank" rel="noopener noreferrer">${h.title}</a></div>`).join('');
-    }
-
-    map.on('load', () => {
-      const seed = buildSeedGeoJSON();
-
-      for (const def of LAYER_DEFS) {
-        if (def.type === 'toggle-only') continue;
-        if (def.type === 'raster') {
-          map.addSource(`src-${def.key}`, {
-            type: 'raster',
-            tiles: ['https://tilecache.rainviewer.com/v2/radar/nowcast/256/{z}/{x}/{y}/2/1_1.png'],
-            tileSize: 256
-          });
-          map.addLayer({
-            id: `lyr-${def.key}`,
-            type: 'raster',
-            source: `src-${def.key}`,
-            paint: { 'raster-opacity': 0.65 },
-            layout: { visibility: state[def.key] ? 'visible' : 'none' }
-          });
-        } else if (def.type === 'line') {
-          map.addSource(`src-${def.key}`, { type: 'geojson', data: seed[def.key] });
-          map.addLayer({
-            id: `lyr-${def.key}`,
-            type: 'line',
-            source: `src-${def.key}`,
-            paint: { 'line-color': def.color, 'line-width': 2.2 },
-            layout: { visibility: state[def.key] ? 'visible' : 'none' }
-          });
-        } else if (def.type === 'fill') {
-          map.addSource(`src-${def.key}`, { type: 'geojson', data: seed[def.key] });
-          map.addLayer({
-            id: `lyr-${def.key}`,
-            type: 'fill',
-            source: `src-${def.key}`,
-            paint: { 'fill-color': def.color, 'fill-opacity': 0.16 },
-            layout: { visibility: state[def.key] ? 'visible' : 'none' }
-          });
-        } else {
-          map.addSource(`src-${def.key}`, { type: 'geojson', data: seed[def.key] });
-          map.addLayer({
-            id: `lyr-${def.key}`,
-            type: 'circle',
-            source: `src-${def.key}`,
-            paint: {
-              'circle-radius': 5.5,
-              'circle-color': def.color,
-              'circle-stroke-width': 1.2,
-              'circle-stroke-color': '#070b12'
-            },
-            layout: { visibility: state[def.key] ? 'visible' : 'none' }
-          });
-        }
-      }
-
-      map.on('click', 'lyr-cctv', (e) => {
-        const feat = e.features?.[0];
-        if (!feat) return;
-        state.cctv_previews = true;
-        document.getElementById('preview-title').textContent = feat.properties?.title || 'CCTV Node';
-        document.getElementById('preview-meta').textContent = `Coords: ${feat.geometry.coordinates.map(n => Number(n).toFixed(2)).join(', ')}`;
-        applyLayerVisibility();
-      });
-
-      renderControls();
-      applyLayerVisibility();
-      loadLiveFeeds(seed);
-    });
-
-    document.getElementById('btn-world').addEventListener('click', () => {
-      map.easeTo({ center: [0, 15], zoom: 1.25, pitch: 0, bearing: 0 });
-    });
-
-    document.getElementById('btn-all-on').addEventListener('click', () => {
-      for (const def of LAYER_DEFS) state[def.key] = true;
-      renderControls();
-      applyLayerVisibility();
-    });
-
-    document.getElementById('btn-share').addEventListener('click', () => {
-      syncUrlQuery();
-      navigator.clipboard?.writeText(window.location.href).catch(() => {});
-    });
-
-    document.getElementById('wind-scale').addEventListener('input', (e) => {
-      const val = Number(e.target.value);
-      document.getElementById('wind-val').textContent = `${val.toFixed(1)}x`;
-      if (map.getLayer('lyr-wind_controls')) {
-        map.setPaintProperty('lyr-wind_controls', 'line-width', 2 * val);
-      }
-    });
-
-    document.getElementById('rain-opacity').addEventListener('input', (e) => {
-      const val = Number(e.target.value);
-      document.getElementById('rain-val').textContent = `${Math.round(val * 100)}%`;
-      if (map.getLayer('lyr-rain_controls')) {
-        map.setPaintProperty('lyr-rain_controls', 'raster-opacity', val);
-      }
-    });
-  </script>
-</body>
-</html>
+      position: fixed; right: 12px; top: 12px; z-index: 10; width: 265px;
+      background: var(--
