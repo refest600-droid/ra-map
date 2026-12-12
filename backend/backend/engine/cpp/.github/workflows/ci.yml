@@ -1,0 +1,19 @@
+name: RA-MAP CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check Python syntax
+        run: python3 -m py_compile backend/server.py
+
+      - name: Build C++ telemetry engine
+        run: g++ -std=c++17 -O2 engine/cpp/filter.cpp -o /tmp/ra_filter && /tmp/ra_filter
