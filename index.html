@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>RA-MAP PRO // MAPLIBRE & OSIRIS-GRADE LIVE TELEMETRY</title>
+  <title>RA-MAP // Open Source Intelligence</title>
   <link href="https://unpkg.com/maplibre-gl@5.1.0/dist/maplibre-gl.css" rel="stylesheet" />
   <script src="https://unpkg.com/maplibre-gl@5.1.0/dist/maplibre-gl.js"></script>
   <script src="https://unpkg.com/satellite.js@5.0.0/dist/satellite.min.js"></script>
@@ -19,6 +19,8 @@
       --ok: #22c55e;
       --warn: #f59e0b;
       --danger: #ef4444;
+      --gold: #d6b84e;
+      --surface: rgba(5, 7, 13, 0.88);
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body, #map {
@@ -28,10 +30,13 @@
       font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
       overflow: hidden;
     }
+    body { background: #030408; }
+    #map { position: fixed; inset: 0; }
     .maplibregl-ctrl-top-right {
-      top: 14px;
-      right: 14px;
+      top: 104px;
+      right: 58px;
     }
+    .maplibregl-ctrl-bottom-right { right: 62px; bottom: 42px; }
     .maplibregl-ctrl-group {
       background: var(--panel) !important;
       border: 1px solid var(--border) !important;
@@ -62,21 +67,106 @@
     }
     .maplibregl-ctrl-attrib a { color: var(--accent) !important; }
 
+    #topbar {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      z-index: 20;
+      min-height: 84px;
+      padding: 14px 28px 10px 76px;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 20px;
+      pointer-events: none;
+      background: linear-gradient(180deg, rgba(3, 4, 8, 0.96), rgba(3, 4, 8, 0.75) 68%, transparent);
+    }
+    .top-brand, .top-status, .top-actions { pointer-events: auto; }
+    .top-brand { display: flex; align-items: center; gap: 13px; min-width: 290px; }
+    .brand-mark { width: 42px; height: 42px; color: var(--gold); }
+    .brand-word { color: var(--gold); font-size: 24px; font-weight: 700; letter-spacing: 0.42em; line-height: 1; }
+    .brand-caption { margin-top: 6px; color: #b7a24a; font-size: 10px; letter-spacing: 0.28em; }
+    .top-status { display: flex; align-items: center; gap: 20px; padding-top: 9px; color: #77777c; font: 600 11px ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0.14em; white-space: nowrap; }
+    .top-status strong { color: #55e78d; font-weight: 700; }
+    .top-status .cyan { color: #43d7eb; }
+    .top-actions { display: flex; gap: 8px; }
+    .top-action {
+      min-height: 38px; padding: 0 16px; border: 1px solid rgba(214, 184, 78, 0.25);
+      border-radius: 22px; background: rgba(8, 9, 14, 0.85); color: var(--gold);
+      font: 700 10px ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0.12em;
+    }
+    #top-subtitle {
+      position: fixed; top: 91px; left: 92px; z-index: 10; pointer-events: none;
+      color: rgba(151, 151, 157, 0.25); font: 10px ui-monospace, SFMono-Regular, Menlo, monospace;
+      letter-spacing: 0.36em; text-transform: uppercase;
+    }
+    .side-rail {
+      position: fixed; z-index: 22; top: 50%; transform: translateY(-50%);
+      display: flex; flex-direction: column; align-items: center; gap: 7px;
+      padding: 10px 6px; border: 1px solid rgba(255,255,255,0.07);
+      border-radius: 28px; background: rgba(4, 5, 9, 0.79); backdrop-filter: blur(14px);
+    }
+    #layer-rail { left: 8px; max-height: calc(100vh - 128px); overflow-y: auto; }
+    #tool-rail { right: 10px; }
+    .rail-button {
+      position: relative; width: 38px; height: 38px; padding: 0; border: 1px solid transparent;
+      border-radius: 50%; background: transparent; color: #929398; font-size: 18px;
+      display: grid; place-items: center;
+    }
+    .rail-button:hover, .rail-button.active { color: var(--gold); border-color: rgba(214,184,78,.4); background: rgba(214,184,78,.08); }
+    .rail-count {
+      position: absolute; top: -2px; right: -3px; min-width: 15px; height: 15px; padding: 0 4px;
+      border-radius: 9px; background: #40cde3; color: #031016; font: 700 9px/15px ui-monospace, monospace;
+    }
+    .rail-separator { width: 22px; height: 1px; background: rgba(255,255,255,.12); margin: 3px 0; }
+    #map-tools {
+      position: fixed; left: 104px; bottom: 56px; z-index: 12;
+      display: flex; gap: 4px; padding: 5px;
+      border: 1px solid rgba(214,184,78,.18); border-radius: 16px;
+      background: rgba(5,7,13,.83); backdrop-filter: blur(12px);
+    }
+    #map-tools button { min-width: 70px; padding: 9px 13px; color: #98989c; border-color: transparent; border-radius: 10px; letter-spacing: .12em; }
+    #map-tools button.active-btn { color: var(--gold); border-color: rgba(214,184,78,.52); background: rgba(214,184,78,.11); }
+    #map-scale {
+      position: fixed; left: 106px; bottom: 40px; z-index: 11; color: #66676c;
+      font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .16em;
+    }
+    #map-readout {
+      position: fixed; left: 38%; bottom: 42px; z-index: 11; pointer-events: none;
+      color: #6b6c71; font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .13em;
+    }
+    #map-readout strong { color: #d4b643; font-weight: 600; }
+    #event-ticker {
+      position: fixed; z-index: 21; left: 0; right: 0; bottom: 0; height: 36px;
+      display: flex; align-items: center; gap: 16px; overflow: hidden; white-space: nowrap;
+      padding: 0 18px; border-top: 1px solid rgba(255,255,255,.09);
+      background: rgba(4,5,9,.96); color: #73747a;
+      font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .04em;
+    }
+    #ticker-links { display: flex; align-items: center; gap: 24px; overflow: hidden; }
+    .ticker-item { color: #a4a4a8; }
+    .ticker-item strong { color: #ed6a4e; }
+    #ticker-online { margin-left: auto; color: #51d987; letter-spacing: .2em; }
+    #btn-close-hud { padding: 2px 6px; border: 0; background: transparent; color: #9a9ba0; font-size: 15px; }
+
     #hud {
       position: fixed;
-      top: 14px;
-      left: 14px;
+      top: 112px;
+      left: 58px;
       z-index: 12;
-      width: 360px;
-      max-height: calc(100vh - 28px);
+      width: min(340px, calc(100vw - 120px));
+      max-height: calc(100vh - 174px);
       overflow-y: auto;
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: 14px;
+      background: rgba(5, 7, 13, 0.94);
+      border: 1px solid rgba(214,184,78,.2);
+      border-radius: 12px;
       padding: 13px;
       backdrop-filter: blur(14px);
       box-shadow: 0 18px 46px rgba(0, 0, 0, 0.72);
+      display: none;
     }
+    #hud.open { display: block; }
     #hud::-webkit-scrollbar { width: 6px; }
     #hud::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.25); border-radius: 999px; }
 
@@ -92,7 +182,7 @@
       font-weight: 800;
       letter-spacing: 0.08em;
       font-size: 13px;
-      color: var(--accent);
+      color: var(--gold);
     }
     .sub-brand {
       font-size: 10px;
@@ -273,7 +363,7 @@
       right: 14px;
       bottom: 46px;
       z-index: 12;
-      width: min(344px, calc(100vw - 28px));
+      width: min(344px, calc(100vw - 32px));
       background: var(--panel);
       border: 1px solid var(--border);
       border-radius: 14px;
@@ -348,18 +438,107 @@
       overflow: hidden;
       text-overflow: ellipsis;
     }
+    #inspector-card { right: 60px; bottom: 50px; }
+    #inspector-card.open { display: block; }
+    @media (max-width: 900px) {
+      #topbar { min-height: 72px; padding: 12px 12px 8px 58px; gap: 8px; }
+      .top-brand { min-width: 0; }
+      .brand-mark { width: 32px; height: 32px; }
+      .brand-word { font-size: 18px; }
+      .brand-caption { font-size: 8px; letter-spacing: .16em; }
+      .top-status { gap: 10px; font-size: 9px; }
+      .top-status .status-extra { display: none; }
+      .top-actions { display: none; }
+      #top-subtitle { top: 76px; left: 60px; font-size: 8px; letter-spacing: .2em; }
+      #map-tools { left: 60px; bottom: 54px; }
+      #map-readout { display: none; }
+      #hud { top: 102px; left: 56px; max-height: calc(100vh - 160px); }
+      #tool-rail { right: 5px; }
+    }
+    @media (max-width: 540px) {
+      .brand-caption { display: none; }
+      .brand-word { font-size: 15px; letter-spacing: .25em; }
+      .top-status { padding-top: 5px; gap: 7px; font-size: 8px; }
+      .top-status .status-mobile-hide { display: none; }
+      #layer-rail { left: 3px; padding: 7px 3px; gap: 3px; }
+      #tool-rail { right: 3px; padding: 7px 3px; gap: 3px; }
+      .rail-button { width: 32px; height: 32px; font-size: 15px; }
+      #map-tools { left: 42px; bottom: 45px; padding: 3px; gap: 1px; }
+      #map-tools button { min-width: 55px; padding: 7px 8px; font-size: 9px; }
+      #event-ticker { height: 31px; font-size: 9px; padding: 0 8px; gap: 8px; }
+      #ticker-links { gap: 12px; }
+      #map-scale { display: none; }
+      #hud { left: 43px; width: calc(100vw - 92px); top: 88px; }
+      #inspector-card { right: 42px; bottom: 42px; width: calc(100vw - 84px); }
+    }
   </style>
 </head>
 <body>
   <div id="map"></div>
 
+  <header id="topbar">
+    <div class="top-brand">
+      <svg class="brand-mark" viewBox="0 0 48 48" aria-hidden="true">
+        <path d="M5 18c9-8 19-8 29-3 3 2 6 2 9 2M8 24c8-5 15-5 22-1 4 2 7 2 11 0M12 30c5-3 10-2 14 1 4 3 8 3 12 0" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+        <circle cx="18" cy="24" r="5" fill="currentColor"/>
+        <path d="M18 29 9 39l15-7" fill="currentColor"/>
+      </svg>
+      <div>
+        <div class="brand-word">RA-MAP</div>
+        <div class="brand-caption">OPEN SOURCE INTELLIGENCE</div>
+      </div>
+    </div>
+    <div class="top-status">
+      <span id="zulu-clock" class="cyan">ZULU --:--:--Z</span>
+      <span class="status-mobile-hide">STATUS: <strong id="header-live-status">SYNCING</strong></span>
+      <span><b id="header-layer-count" class="cyan">14</b> <span class="status-extra">LAYERS</span></span>
+      <span class="status-extra"><b id="header-entity-count" class="cyan">0</b> ENTITIES</span>
+      <span class="status-extra">SOLAR: <strong>Kp1</strong></span>
+      <span class="status-mobile-hide">V1.0</span>
+    </div>
+    <div class="top-actions">
+      <button class="top-action" id="header-share" type="button">↗ SHARE</button>
+      <button class="top-action" id="header-support" type="button">● LIVE FEEDS</button>
+    </div>
+  </header>
+  <div id="top-subtitle">REAL-TIME GLOBAL MONITORING · FLIGHTS · MARITIME · SATELLITES · CCTV · WEATHER</div>
+
+  <nav id="layer-rail" class="side-rail" aria-label="Map layers"></nav>
+  <nav id="tool-rail" class="side-rail" aria-label="Map tools">
+    <button class="rail-button" type="button" data-action="inspector" title="Toggle live video inspector" aria-label="Toggle live video inspector">◉</button>
+    <button class="rail-button" type="button" data-action="refresh" title="Refresh live feeds" aria-label="Refresh live feeds">◖</button>
+    <button class="rail-button" type="button" data-action="layers" title="Open layer controls" aria-label="Open layer controls">☷</button>
+    <button class="rail-button" type="button" data-action="search" title="Search locations" aria-label="Search locations">⌕</button>
+    <span class="rail-separator"></span>
+    <button class="rail-button" type="button" data-action="basemap" title="Cycle basemaps" aria-label="Cycle basemaps">▤</button>
+    <button class="rail-button" type="button" data-action="reset" title="Reset globe view" aria-label="Reset globe view">◎</button>
+    <button class="rail-button" type="button" data-action="fullscreen" title="Toggle fullscreen" aria-label="Toggle fullscreen">⛶</button>
+  </nav>
+
+  <div id="map-tools" aria-label="Globe display controls">
+    <button id="btn-view-3d" class="active-btn" type="button" title="Globe view">◎ 3D</button>
+    <button id="btn-view-2d" type="button" title="Flat map view">⌖ 2D</button>
+    <button id="btn-style-map" class="active-btn" type="button" title="Vector map style">☾ MAP</button>
+    <button id="btn-style-sat" type="button" title="Satellite imagery">✣ SAT</button>
+  </div>
+  <div id="map-scale">━━━━━━  2,000 KM</div>
+  <div id="map-readout">CURSOR <strong id="cursor-coords">--.----, --.----</strong> &nbsp; LOCATION <span>HOVER MAP</span> &nbsp; ZOOM <strong id="cursor-zoom">1.3</strong></div>
+  <footer id="event-ticker">
+    <span>◉ LIVE</span>
+    <div id="ticker-links"></div>
+    <span id="ticker-online">● SYNCING</span>
+  </footer>
+
   <aside id="hud">
     <div class="hud-header">
       <div class="brand-group">
-        <span class="brand">RA-MAP PRO // MAPLIBRE</span>
-        <span class="sub-brand">Vector Basemaps · Live Feeds · Multi-Layer OSINT</span>
+        <span class="brand">LAYER CONTROL</span>
+        <span class="sub-brand">REAL-TIME GLOBAL TELEMETRY</span>
       </div>
-      <span id="feed-status-pill" class="status-pill">SYNCING FEEDS</span>
+      <div style="display:flex;align-items:center;gap:6px">
+        <span id="feed-status-pill" class="status-pill">SYNCING FEEDS</span>
+        <button id="btn-close-hud" type="button" aria-label="Close layer controls">✕</button>
+      </div>
     </div>
 
     <div class="kpi-grid">
@@ -373,13 +552,13 @@
       </div>
       <div class="kpi-card">
         <div class="kpi-label">Zoom / Pitch</div>
-        <div id="kpi-cam" class="kpi-val">1.8z · 45°</div>
+        <div id="kpi-cam" class="kpi-val">1.8z · 0°</div>
       </div>
     </div>
 
     <div class="toolbar">
       <button id="btn-reset" type="button">World View</button>
-      <button id="btn-3d" class="active-btn" type="button">3D Pitch</button>
+      <button id="btn-3d" type="button">Tilt</button>
       <button id="btn-all-on" type="button">All On</button>
       <button id="btn-share" type="button">Share URL</button>
     </div>
@@ -387,7 +566,8 @@
     <div class="control-row">
       <span>Basemap</span>
       <select id="basemap-select" aria-label="Free Vector and Raster Basemap Style">
-        <option value="openfreemap_liberty" selected>OpenFreeMap Liberty (Free Vector)</option>
+        <option value="openfreemap_dark" selected>OpenFreeMap Dark (Free Vector)</option>
+        <option value="openfreemap_liberty">OpenFreeMap Liberty (Free Vector)</option>
         <option value="openfreemap_positron">OpenFreeMap Positron (Light Vector)</option>
         <option value="esri_satellite">Esri World Imagery (Free Satellite)</option>
       </select>
@@ -420,7 +600,7 @@
 
   </aside>
 
-  <div id="inspector-card" class="open">
+  <div id="inspector-card">
     <div class="inspector-top">
       <div>
         <div id="inspector-title">TELEMETRY INSPECTOR</div>
@@ -442,6 +622,7 @@
 
   <script>
     const BASEMAP_STYLES = {
+      openfreemap_dark: 'https://tiles.openfreemap.org/styles/dark',
       openfreemap_liberty: 'https://tiles.openfreemap.org/styles/liberty',
       openfreemap_positron: 'https://tiles.openfreemap.org/styles/positron',
       esri_satellite: {
@@ -478,12 +659,14 @@
     const VALID_KEYS = new Set(LAYER_DEFS.map(d => d.key));
     const layerState = Object.fromEntries(LAYER_DEFS.map(d => [d.key, false]));
 
-    let currentBasemap = 'openfreemap_liberty';
-    let pitch3D = true;
+    let currentBasemap = 'openfreemap_dark';
+    let globeView = true;
+    let pitch3D = false;
     let windThresholdKt = 15;
     let rainOpacity = 0.65;
     let streamPlaying = true;
     let liveApisOk = 0;
+    let liveApisFetched = false;
 
     const liveVideoUrl = new URL('https://www.youtube.com/embed/live_stream');
     liveVideoUrl.searchParams.set('channel', 'UCLA_DiR1FfKNvjuUpBHmylQ');
@@ -579,11 +762,23 @@
     const map = new maplibregl.Map({
       container: 'map',
       style: BASEMAP_STYLES[currentBasemap],
-      center: [28.98, 41.01],
-      zoom: 1.8,
-      pitch: 45,
+      center: [20, 8],
+      zoom: 1.3,
+      pitch: 0,
       bearing: 0,
       projection: 'globe'
+    });
+
+    document.addEventListener('keydown', (event) => {
+      if (event.target.matches('input, select, textarea, button')) return;
+      if (event.key.toLowerCase() === 'f') {
+        if (document.fullscreenElement) document.exitFullscreen();
+        else document.documentElement.requestFullscreen?.();
+      } else if (event.key.toLowerCase() === 'r') {
+        document.getElementById('btn-reset').click();
+      } else if (event.key === '?') {
+        document.getElementById('hud').classList.toggle('open');
+      }
     });
 
     map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right');
@@ -730,14 +925,21 @@
 
     function updateHudMetrics() {
       const activeCount = LAYER_DEFS.filter(d => layerState[d.key]).length;
+      const entityCount = LAYER_DEFS.reduce((count, def) => count + (Array.isArray(TRACKS[def.key]) ? TRACKS[def.key].length : 0), 0);
       document.getElementById('kpi-layers').textContent = `${activeCount} / ${LAYER_DEFS.length}`;
       document.getElementById('kpi-apis').textContent = `${liveApisOk} / 3`;
+      document.getElementById('header-layer-count').textContent = activeCount;
+      document.getElementById('header-entity-count').textContent = entityCount.toLocaleString();
       const z = map.getZoom().toFixed(1);
       const p = Math.round(map.getPitch());
       document.getElementById('kpi-cam').textContent = `${z}z · ${p}°`;
+      document.getElementById('cursor-zoom').textContent = z;
 
       const pill = document.getElementById('feed-status-pill');
-      pill.textContent = liveApisOk > 0 ? `${liveApisOk} LIVE FEEDS` : 'ACTIVE';
+      const feedStatus = !liveApisFetched ? 'SYNCING' : liveApisOk > 0 ? 'LIVE' : 'DEGRADED';
+      pill.textContent = !liveApisFetched ? feedStatus : liveApisOk > 0 ? `${liveApisOk} LIVE FEEDS` : feedStatus;
+      document.getElementById('header-live-status').textContent = feedStatus;
+      document.getElementById('ticker-online').textContent = `● ${feedStatus}`;
 
       for (const def of LAYER_DEFS) {
         const cntEl = document.getElementById(`cnt-${def.key}`);
@@ -745,7 +947,72 @@
           const n = Array.isArray(TRACKS[def.key]) ? TRACKS[def.key].length : (def.key === 'cables' ? CABLES.length : '—');
           cntEl.textContent = `${n}`;
         }
+        const railCount = document.querySelector(`#layer-rail [data-layer="${def.key}"] .rail-count`);
+        if (railCount) railCount.textContent = Array.isArray(TRACKS[def.key]) ? TRACKS[def.key].length : '';
       }
+    }
+
+    function buildLayerRail() {
+      const rail = document.getElementById('layer-rail');
+      const symbols = {
+        wind_controls: '☼', sdk_air: '✈', maritime: '♧', sdk_naval: '♧',
+        satellites: '✣', cctv: '▣', cctv_previews: '▣', live_news: '◉',
+        earthquakes: '△', global_incidents: '⚠', cables: '⌁', day_night: '◐',
+        sdk_sea: '≋', rain_controls: '☂'
+      };
+      for (const def of LAYER_DEFS) {
+        const count = Array.isArray(TRACKS[def.key]) ? TRACKS[def.key].length : 0;
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = `rail-button${layerState[def.key] ? ' active' : ''}`;
+        button.dataset.layer = def.key;
+        button.title = `${def.label}: ${layerState[def.key] ? 'on' : 'off'}`;
+        button.setAttribute('aria-label', button.title);
+        button.innerHTML = `${symbols[def.key] || '•'}<span class="rail-count" ${layerState[def.key] ? '' : 'hidden'}>${count}</span>`;
+        button.addEventListener('click', () => {
+          layerState[def.key] = !layerState[def.key];
+          applyLayerUi();
+        });
+        rail.appendChild(button);
+      }
+      const divider = document.createElement('span');
+      divider.className = 'rail-separator';
+      rail.appendChild(divider);
+      const panelButton = document.createElement('button');
+      panelButton.type = 'button';
+      panelButton.className = 'rail-button';
+      panelButton.dataset.action = 'layers';
+      panelButton.title = 'Open full layer controls';
+      panelButton.setAttribute('aria-label', panelButton.title);
+      panelButton.textContent = '☷';
+      rail.appendChild(panelButton);
+    }
+
+    function renderTicker() {
+      const ticker = document.getElementById('ticker-links');
+      ticker.replaceChildren();
+      const events = TRACKS.earthquakes.slice(0, 5);
+      for (const event of events) {
+        const item = document.createElement('span');
+        item.className = 'ticker-item';
+        const magnitude = event.title.match(/M\d+(?:\.\d+)?/)?.[0] || 'EVENT';
+        const location = event.title.replace(/^M\d+(?:\.\d+)?\s*/, '');
+        const label = document.createElement('strong');
+        label.textContent = `● ${magnitude}`;
+        item.append(label, document.createTextNode(` ${location} · ${event.detail}`));
+        item.title = `${event.title} — ${event.detail}`;
+        ticker.appendChild(item);
+      }
+      if (!events.length) {
+        const item = document.createElement('span');
+        item.className = 'ticker-item';
+        item.textContent = 'Live seismic feed is waiting for data';
+        ticker.appendChild(item);
+      }
+    }
+
+    function updateClock() {
+      document.getElementById('zulu-clock').textContent = `ZULU ${new Date().toISOString().slice(11, 19)}Z`;
     }
 
     function openInspector(item) {
@@ -788,11 +1055,23 @@
           badge.textContent = on ? 'ON' : 'OFF';
           badge.className = on ? 'badge-on' : 'badge-off';
         }
+        const railButton = document.querySelector(`#layer-rail [data-layer="${def.key}"]`);
+        if (railButton) {
+          railButton.classList.toggle('active', on);
+          railButton.title = `${def.label}: ${on ? 'on' : 'off'}`;
+          railButton.setAttribute('aria-label', railButton.title);
+          const count = railButton.querySelector('.rail-count');
+          if (count) {
+            count.hidden = !on;
+            count.textContent = Array.isArray(TRACKS[def.key]) ? TRACKS[def.key].length : '';
+          }
+        }
       }
       document.getElementById('panel-wind').classList.toggle('open', Boolean(layerState.wind_controls));
       document.getElementById('panel-rain').classList.toggle('open', Boolean(layerState.rain_controls));
       document.getElementById('panel-news').style.display = layerState.live_news ? 'block' : 'none';
       if (layerState.cctv_previews) document.getElementById('inspector-card').classList.add('open');
+      document.getElementById('header-layer-count').textContent = LAYER_DEFS.filter(d => layerState[d.key]).length;
       syncUrlQuery();
       syncDataSources();
     }
@@ -1001,7 +1280,9 @@
       } catch (_) {}
 
       liveApisOk = ok;
+      liveApisFetched = true;
       renderFeedDigest();
+      renderTicker();
       syncDataSources();
     }
 
@@ -1032,10 +1313,14 @@
     });
 
     map.on('style.load', () => {
+      map.setProjection({ type: globeView ? 'globe' : 'mercator' });
       ensureOverlayLayers();
     });
 
     map.on('move', updateHudMetrics);
+    map.on('mousemove', (e) => {
+      document.getElementById('cursor-coords').textContent = `${e.lngLat.lat.toFixed(4)}, ${e.lngLat.lng.toFixed(4)}`;
+    });
 
     map.on('click', 'osint-tracks-circle', (e) => {
       const f = e.features?.[0];
@@ -1058,6 +1343,8 @@
     document.getElementById('basemap-select').addEventListener('change', (e) => {
       currentBasemap = e.target.value;
       map.setStyle(BASEMAP_STYLES[currentBasemap]);
+      document.getElementById('btn-style-map').classList.toggle('active-btn', currentBasemap !== 'esri_satellite');
+      document.getElementById('btn-style-sat').classList.toggle('active-btn', currentBasemap === 'esri_satellite');
     });
 
     document.getElementById('region-filter').addEventListener('input', (e) => {
@@ -1071,7 +1358,7 @@
     });
 
     document.getElementById('btn-reset').addEventListener('click', () => {
-      map.flyTo({ center: [28.98, 41.01], zoom: 1.8, pitch: pitch3D ? 45 : 0, bearing: 0, duration: 800 });
+      map.flyTo({ center: [20, 8], zoom: 1.3, pitch: pitch3D ? 45 : 0, bearing: 0, duration: 800 });
     });
 
     document.getElementById('btn-3d').addEventListener('click', (e) => {
@@ -1091,6 +1378,68 @@
     });
 
     document.getElementById('btn-refresh-feeds').addEventListener('click', fetchLiveTelemetry);
+
+    document.getElementById('btn-close-hud').addEventListener('click', () => {
+      document.getElementById('hud').classList.remove('open');
+    });
+    document.getElementById('header-share').addEventListener('click', () => document.getElementById('btn-share').click());
+    document.getElementById('header-support').addEventListener('click', () => {
+      document.getElementById('hud').classList.add('open');
+      document.getElementById('panel-news').scrollIntoView({ block: 'nearest' });
+    });
+    document.addEventListener('click', (event) => {
+      const button = event.target.closest('[data-action]');
+      if (!button) return;
+      switch (button.dataset.action) {
+        case 'inspector':
+          document.getElementById('inspector-card').classList.toggle('open');
+          break;
+        case 'refresh':
+          fetchLiveTelemetry();
+          break;
+        case 'layers':
+          document.getElementById('hud').classList.toggle('open');
+          break;
+        case 'search':
+          document.getElementById('hud').classList.add('open');
+          document.getElementById('region-filter').focus();
+          break;
+        case 'basemap':
+          document.getElementById('btn-style-sat').click();
+          break;
+        case 'reset':
+          document.getElementById('btn-reset').click();
+          break;
+        case 'fullscreen':
+          if (document.fullscreenElement) document.exitFullscreen();
+          else document.documentElement.requestFullscreen?.();
+          break;
+      }
+    });
+    document.getElementById('btn-view-3d').addEventListener('click', (e) => {
+      globeView = true;
+      map.setProjection({ type: 'globe' });
+      document.getElementById('btn-view-2d').classList.remove('active-btn');
+      e.currentTarget.classList.add('active-btn');
+    });
+    document.getElementById('btn-view-2d').addEventListener('click', (e) => {
+      globeView = false;
+      map.setProjection({ type: 'mercator' });
+      document.getElementById('btn-view-3d').classList.remove('active-btn');
+      e.currentTarget.classList.add('active-btn');
+    });
+    document.getElementById('btn-style-map').addEventListener('click', (e) => {
+      document.getElementById('basemap-select').value = 'openfreemap_dark';
+      document.getElementById('basemap-select').dispatchEvent(new Event('change'));
+      document.getElementById('btn-style-sat').classList.remove('active-btn');
+      e.currentTarget.classList.add('active-btn');
+    });
+    document.getElementById('btn-style-sat').addEventListener('click', (e) => {
+      document.getElementById('basemap-select').value = 'esri_satellite';
+      document.getElementById('basemap-select').dispatchEvent(new Event('change'));
+      document.getElementById('btn-style-map').classList.remove('active-btn');
+      e.currentTarget.classList.add('active-btn');
+    });
 
     document.getElementById('btn-close-inspector').addEventListener('click', () => {
       document.getElementById('inspector-card').classList.remove('open');
@@ -1115,10 +1464,14 @@
       }
     });
 
+    buildLayerRail();
     buildLayerControls();
     renderFeedDigest();
+    renderTicker();
     renderQuickNodes();
     updateHudMetrics();
+    updateClock();
+    setInterval(updateClock, 1000);
 
     setInterval(stepMobileTracks, 1200);
     setInterval(fetchLiveTelemetry, 60000);
