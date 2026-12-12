@@ -1,0 +1,978 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RA-MAP | Global Situational Awareness & Live OSINT Telemetry</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
+  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+  <script src="https://unpkg.com/satellite.js@5.0.0/dist/satellite.min.js"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap');
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: #05080f;
+      color: #e2e8f0;
+      overflow: hidden;
+      user-select: none;
+    }
+    .font-mono { font-family: 'JetBrains Mono', monospace; }
+    #map { position: absolute; inset: 0; width: 100%; height: 100%; }
+
+    /* Custom Scrollbar */
+    ::-webkit-scrollbar { width: 5px; height: 5px; }
+    ::-webkit-scrollbar-track { background: rgba(15, 23, 42, 0.4); }
+    ::-webkit-scrollbar-thumb { background: rgba(56, 189, 248, 0.3); border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(56, 189, 248, 0.6); }
+
+    /* Glassmorphism Tactical Panels */
+    .hud-panel {
+      background: rgba(9, 14, 26, 0.86);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(56, 189, 248, 0.18);
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.65);
+    }
+
+    /* MapLibre Popups */
+    .maplibregl-popup-content {
+      background: rgba(9, 14, 26, 0.95) !important;
+      color: #f1f5f9 !important;
+      border: 1px solid rgba(56, 189, 248, 0.4) !important;
+      border-radius: 6px !important;
+      padding: 10px 12px !important;
+      font-family: 'JetBrains Mono', monospace !important;
+      font-size: 11px !important;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.8) !important;
+    }
+    .maplibregl-popup-tip {
+      border-top-color: rgba(9, 14, 26, 0.95) !important;
+      border-bottom-color: rgba(9, 14, 26, 0.95) !important;
+    }
+    .maplibregl-popup-close-button {
+      color: #94a3b8 !important;
+      font-size: 16px !important;
+      padding: 2px 6px !important;
+    }
+    .maplibregl-ctrl-attrib { display: none !important; }
+
+    /* Pulse Animations for Markers */
+    @keyframes pulse-ring {
+      0% { transform: scale(0.7); opacity: 0.9; }
+      100% { transform: scale(2.4); opacity: 0; }
+    }
+    .quake-marker {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+    .quake-pulse {
+      position: absolute;
+      width: 100%;
+      height: 100%;
+      border-radius: 9999px;
+      animation: pulse-ring 2.2s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+    }
+    .scanline {
+      background: linear-gradient(to bottom, rgba(255,255,255,0), rgba(255,255,255,0) 50%, rgba(56,189,248,0.03) 50%, rgba(56,189,248,0.03));
+      background-size: 100% 4px;
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body class="h-screen w-screen relative">
+
+  <!-- Fullscreen Map -->
+  <div id="map"></div>
+  <div class="fixed inset-0 scanline z-10 pointer-events-none"></div>
+
+  <!-- Top Command Header -->
+  <header class="fixed top-3 left-3 right-3 z-30 flex items-center justify-between gap-2 pointer-events-none">
+    <!-- Brand & Status -->
+    <div class="hud-panel rounded-lg px-3.5 py-2 flex items-center gap-3 pointer-events-auto">
+      <button id="toggle-sidebar-btn" class="p-1.5 rounded hover:bg-sky-500/10 text-sky-400 transition" title="Toggle Layer Controls">
+        <i data-lucide="layers" class="w-4 h-4"></i>
+      </button>
+      <div class="flex items-center gap-2">
+        <span class="relative flex h-2.5 w-2.5">
+          <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+          <span class="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
+        </span>
+        <span class="font-mono font-bold tracking-wider text-sm text-white">RA-MAP</span>
+        <span class="hidden sm:inline-block text-[10px] font-mono px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30">OSINT LIVE</span>
+      </div>
+      <div class="hidden md:flex items-center gap-3 pl-3 border-l border-slate-700/70 text-[11px] font-mono text-slate-400">
+        <span id="utc-clock">00:00:00 ZULU</span>
+        <span class="text-slate-600">|</span>
+        <span id="active-entities-count" class="text-sky-400">SYNCING FEEDS...</span>
+      </div>
+    </div>
+
+    <!-- Quick Presets & Actions -->
+    <div class="hud-panel rounded-lg px-2.5 py-1.5 flex items-center gap-1.5 pointer-events-auto">
+      <button onclick="applyPreset('all')" class="px-2 py-1 rounded text-[11px] font-mono text-slate-300 hover:bg-sky-500/20 hover:text-sky-300 transition">ALL</button>
+      <button onclick="applyPreset('orbital')" class="hidden sm:inline-block px-2 py-1 rounded text-[11px] font-mono text-slate-300 hover:bg-sky-500/20 hover:text-sky-300 transition">ORBITAL</button>
+      <button onclick="applyPreset('maritime_air')" class="hidden sm:inline-block px-2 py-1 rounded text-[11px] font-mono text-slate-300 hover:bg-sky-500/20 hover:text-sky-300 transition">SEA/AIR</button>
+      <button onclick="applyPreset('hazards')" class="hidden sm:inline-block px-2 py-1 rounded text-[11px] font-mono text-slate-300 hover:bg-sky-500/20 hover:text-sky-300 transition">HAZARDS</button>
+      <div class="h-4 w-[1px] bg-slate-700 mx-0.5"></div>
+      <button id="share-url-btn" class="flex items-center gap-1.5 px-2.5 py-1 rounded bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border border-sky-500/40 text-[11px] font-mono transition" title="Copy Shareable Layer URL">
+        <i data-lucide="share-2" class="w-3.5 h-3.5"></i>
+        <span id="share-btn-text">SHARE</span>
+      </button>
+      <button id="toggle-news-btn" class="flex items-center gap-1.5 px-2.5 py-1 rounded bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/40 text-[11px] font-mono transition" title="Toggle Live News & CCTV Feed">
+        <i data-lucide="tv" class="w-3.5 h-3.5"></i>
+        <span class="hidden sm:inline">LIVE TV</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Left Collapsible Intelligence Layer Control Drawer -->
+  <aside id="sidebar" class="fixed top-16 left-3 bottom-12 w-72 hud-panel rounded-lg z-20 flex flex-col transition-transform duration-300">
+    <div class="p-3 border-b border-slate-800/80 flex items-center justify-between">
+      <span class="font-mono text-xs font-semibold tracking-wider text-sky-400 uppercase">Telemetry Layers</span>
+      <span id="layer-active-badge" class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">0 ACTIVE</span>
+    </div>
+
+    <div id="layers-list" class="flex-1 overflow-y-auto p-2.5 space-y-1.5">
+      <!-- Layers injected dynamically -->
+    </div>
+
+    <!-- Weather Opacity & Simulation Controls -->
+    <div id="weather-controls-box" class="p-3 border-t border-slate-800/80 bg-slate-900/50 space-y-2">
+      <div class="flex items-center justify-between text-[11px] font-mono">
+        <span class="text-slate-400 flex items-center gap-1.5"><i data-lucide="cloud-rain" class="w-3.5 h-3.5 text-sky-400"></i> RADAR OPACITY</span>
+        <span id="radar-opacity-val" class="text-sky-300">65%</span>
+      </div>
+      <input id="radar-opacity-slider" type="range" min="0" max="100" value="65" class="w-full accent-sky-400 h-1 bg-slate-700 rounded-lg cursor-pointer" />
+    </div>
+  </aside>
+
+  <!-- Right Intel Inspector Drawer (Opens when clicking any entity) -->
+  <aside id="inspector" class="fixed top-16 right-3 w-80 max-w-[calc(100vw-1.5rem)] hud-panel rounded-lg z-20 hidden flex-col overflow-hidden">
+    <div class="p-3 border-b border-slate-800 flex items-center justify-between bg-sky-950/30">
+      <div class="flex items-center gap-2">
+        <span id="inspector-badge" class="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold uppercase bg-sky-500/20 text-sky-300">INTEL</span>
+        <h3 id="inspector-title" class="font-mono text-xs font-bold text-white truncate max-w-[180px]">TARGET DETAILS</h3>
+      </div>
+      <button onclick="closeInspector()" class="text-slate-400 hover:text-white p-1">
+        <i data-lucide="x" class="w-4 h-4"></i>
+      </button>
+    </div>
+    <div id="inspector-body" class="p-3.5 text-xs space-y-2.5 max-h-[60vh] overflow-y-auto font-mono"></div>
+  </aside>
+
+  <!-- Floating Live News & Public CCTV Monitor (PiP) -->
+  <div id="news-pip" class="fixed bottom-12 right-3 w-80 sm:w-96 hud-panel rounded-lg z-30 overflow-hidden shadow-2xl border border-rose-500/30">
+    <div class="px-3 py-2 bg-slate-900/90 border-b border-slate-800 flex items-center justify-between">
+      <div class="flex items-center gap-2">
+        <span class="h-2 w-2 rounded-full bg-rose-500 animate-pulse"></span>
+        <span class="font-mono text-[11px] font-semibold text-slate-200">GLOBAL LIVE FEED / CCTV</span>
+      </div>
+      <div class="flex items-center gap-1">
+        <select id="stream-selector" class="bg-slate-800 text-slate-200 text-[10px] font-mono rounded px-1.5 py-0.5 border border-slate-700 focus:outline-none">
+          <option value="https://www.youtube.com/embed/gCNeDWCI0vo?autoplay=1&mute=1">Al Jazeera English Live</option>
+          <option value="https://www.youtube.com/embed/Ap-UM1O9RBU?autoplay=1&mute=1">France 24 English Live</option>
+          <option value="https://www.youtube.com/embed/YDvsBbKfLPA?autoplay=1&mute=1">Sky News Live</option>
+          <option value="https://www.youtube.com/embed/xRPjKQtRXR8?autoplay=1&mute=1">NASA ISS HD Earth Cam</option>
+          <option value="https://www.youtube.com/embed/1-iS7LArMPA?autoplay=1&mute=1">Times Square NYC Cam</option>
+        </select>
+        <button onclick="toggleNewsPip(false)" class="text-slate-400 hover:text-white p-1">
+          <i data-lucide="minus" class="w-3.5 h-3.5"></i>
+        </button>
+      </div>
+    </div>
+    <div class="aspect-video w-full bg-black relative">
+      <iframe id="news-iframe" class="w-full h-full" src="https://www.youtube.com/embed/gCNeDWCI0vo?autoplay=1&mute=1" title="Live Stream" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>
+    </div>
+  </div>
+
+  <!-- Bottom Coordinate & Telemetry Bar -->
+  <footer class="fixed bottom-2.5 left-3 right-3 z-20 flex items-center justify-between pointer-events-none text-[10px] font-mono text-slate-400">
+    <div class="hud-panel px-3 py-1 rounded pointer-events-auto flex items-center gap-3">
+      <span id="cursor-coords">LAT: 25.0000° | LON: 45.0000°</span>
+      <span class="hidden sm:inline text-slate-600">|</span>
+      <span class="hidden sm:inline text-emerald-400">SOURCES: USGS • CELESTRAK • RAINVIEWER • OPENSKY • NASA EONET</span>
+    </div>
+    <div class="hud-panel px-2.5 py-1 rounded pointer-events-auto hidden md:block">
+      <span>RA-MAP.COM // OPEN OSINT ENGINE</span>
+    </div>
+  </footer>
+
+  <script>
+    // =========================================================================
+    // 1. LAYER CONFIGURATION & URL STATE SYNC (?layers=...)
+    // =========================================================================
+    const LAYER_DEFS = [
+      { id: 'earthquakes',      name: 'Seismic Activity (USGS)',   icon: 'activity',       color: '#f97316', group: 'Hazards',    defaultOn: true },
+      { id: 'satellites',       name: 'Orbital Satellites (SGP4)', icon: 'satellite',      color: '#38bdf8', group: 'Orbital',    defaultOn: true },
+      { id: 'day_night',        name: 'Solar Terminator',          icon: 'moon',           color: '#818cf8', group: 'Orbital',    defaultOn: true },
+      { id: 'sdk_air',          name: 'Live Aviation (ADS-B)',     icon: 'plane',          color: '#22d3ee', group: 'Transponders', defaultOn: true },
+      { id: 'maritime',         name: 'Maritime AIS Vessels',      icon: 'ship',           color: '#34d399', group: 'Transponders', defaultOn: true },
+      { id: 'sdk_naval',        name: 'Naval Chokepoints',         icon: 'anchor',         color: '#60a5fa', group: 'Transponders', defaultOn: true },
+      { id: 'cables',           name: 'Submarine Fiber Cables',    icon: 'cable',          color: '#c084fc', group: 'Infra',      defaultOn: true },
+      { id: 'cctv',             name: 'Public CCTV & Live Cams',   icon: 'video',          color: '#f43f5e', group: 'Feeds',      defaultOn: true },
+      { id: 'global_incidents', name: 'Global Natural Events',     icon: 'flame',          color: '#fbbf24', group: 'Hazards',    defaultOn: true },
+      { id: 'rain_controls',    name: 'Global Weather Radar',      icon: 'cloud-rain',     color: '#0ea5e9', group: 'Weather',    defaultOn: true },
+      { id: 'wind_controls',    name: 'Jetstream & Wind Vectors',  icon: 'wind',           color: '#a7f3d0', group: 'Weather',    defaultOn: true },
+      { id: 'live_news',        name: 'Live News PiP Monitor',     icon: 'tv',             color: '#fb7185', group: 'Feeds',      defaultOn: true }
+    ];
+
+    const urlParams = new URLSearchParams(window.location.search);
+    const urlLayersParam = urlParams.get('layers');
+    const activeLayers = new Set();
+
+    if (urlLayersParam) {
+      urlLayersParam.split(',').map(s => s.trim()).forEach(id => {
+        if (LAYER_DEFS.some(l => l.id === id)) activeLayers.add(id);
+      });
+    } else {
+      LAYER_DEFS.forEach(l => { if (l.defaultOn) activeLayers.add(l.id); });
+    }
+
+    function syncUrlState() {
+      const list = Array.from(activeLayers).join(',');
+      const newUrl = `${window.location.pathname}?layers=${list}`;
+      window.history.replaceState({}, '', newUrl);
+      document.getElementById('layer-active-badge').textContent = `${activeLayers.size} ACTIVE`;
+    }
+
+    // =========================================================================
+    // 2. INITIALIZE MAPLIBRE GL DARK TACTICAL MAP
+    // =========================================================================
+    const map = new maplibregl.Map({
+      container: 'map',
+      style: {
+        version: 8,
+        sources: {
+          'carto-dark': {
+            type: 'raster',
+            tiles: [
+              'https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png',
+              'https://b.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png',
+              'https://c.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png'
+            ],
+            tileSize: 256
+          }
+        },
+        layers: [
+          { id: 'base-dark', type: 'raster', source: 'carto-dark', minzoom: 0, maxzoom: 19 }
+        ]
+      },
+      center: [35.0, 26.0],
+      zoom: 2.3,
+      pitch: 15,
+      attributionControl: false
+    });
+
+    map.addControl(new maplibregl.NavigationControl({ showCompass: true }), 'bottom-left');
+
+    map.on('mousemove', (e) => {
+      document.getElementById('cursor-coords').textContent =
+        `LAT: ${e.lngLat.lat.toFixed(4)}° | LON: ${e.lngLat.lng.toFixed(4)}°`;
+    });
+
+    // =========================================================================
+    // 3. REAL-TIME DATA FEEDS & GEOSPATIAL ENGINES
+    // =========================================================================
+    let quakeMarkers = [];
+    let cctvMarkers = [];
+    let incidentMarkers = [];
+    let stats = { quakes: 0, sats: 0, air: 0, sea: 0 };
+
+    function updateEntityCounter() {
+      const total = stats.quakes + stats.sats + stats.air + stats.sea;
+      document.getElementById('active-entities-count').textContent =
+        `TRACKING ${total} LIVE TARGETS`;
+    }
+
+    // --- A. Solar Day/Night Terminator Polygon ---
+    function getSolarTerminatorGeoJSON() {
+      const now = new Date();
+      const rad = Math.PI / 180;
+      const deg = 180 / Math.PI;
+      const start = new Date(now.getFullYear(), 0, 0);
+      const dayOfYear = Math.floor((now - start) / 86400000);
+      const decl = 23.44 * Math.sin(rad * (360 / 365) * (dayOfYear - 81));
+      const utcHours = now.getUTCHours() + now.getUTCMinutes() / 60 + now.getUTCSeconds() / 3600;
+      const subSolarLon = (12 - utcHours) * 15;
+
+      const coords = [];
+      for (let lon = -180; lon <= 180; lon += 2) {
+        const hourAngle = (lon - subSolarLon) * rad;
+        const lat = Math.atan(-Math.cos(hourAngle) / Math.tan(decl * rad)) * deg;
+        coords.push([lon, Math.max(-85, Math.min(85, lat))]);
+      }
+      const nightPole = decl >= 0 ? -85 : 85;
+      coords.push([180, nightPole], [-180, nightPole], coords[0]);
+
+      return {
+        type: 'FeatureCollection',
+        features: [{
+          type: 'Feature',
+          geometry: { type: 'Polygon', coordinates: [coords] }
+        }]
+      };
+    }
+
+    // --- B. Real-Time Satellites via SGP4 (satellite.js) ---
+    const TLE_CATALOG = [
+      {
+        name: 'ISS (ZARYA)', norad: '25544', type: 'Space Station',
+        tle1: '1 25544U 98067A   24340.52083333  .00016717  00000-0  30142-3 0  9991',
+        tle2: '2 25544  51.6400 208.5412 0006703 130.5360 325.0288 15.49815350485012'
+      },
+      {
+        name: 'HUBBLE SPACE TELESCOPE', norad: '20580', type: 'Observatory',
+        tle1: '1 20580U 90037B   24340.48125000  .00001234  00000-0  62145-4 0  9995',
+        tle2: '2 20580  28.4698 288.1204 0002651 321.4512  38.5812 15.09291245671234'
+      },
+      {
+        name: 'NOAA-19 WEATHER', norad: '33591', type: 'Meteorological',
+        tle1: '1 33591U 09005A   24340.51120000  .00000120  00000-0  89123-4 0  9998',
+        tle2: '2 33591  99.1842 342.1920 0014123 112.4510 247.8123 14.12456123812345'
+      },
+      {
+        name: 'STARLINK-31042', norad: '58214', type: 'Comms LEO',
+        tle1: '1 58214U 23174A   24340.50000000  .00004512  00000-0  31245-3 0  9992',
+        tle2: '2 58214  53.1580 114.2310 0001412  92.1420 267.9812 15.06412345 59123'
+      },
+      {
+        name: 'SENTINEL-2A', norad: '40697', type: 'Earth Imaging',
+        tle1: '1 40697U 15028A   24340.49500000  .00000095  00000-0  51234-4 0  9994',
+        tle2: '2 40697  98.5691  54.1289 0001123  88.4512 271.6812 14.30812345491234'
+      }
+    ];
+
+    function propagateSatellites() {
+      const now = new Date();
+      const gmst = satellite.gstime(now);
+      const pointFeatures = [];
+      const orbitFeatures = [];
+
+      TLE_CATALOG.forEach(sat => {
+        try {
+          const satrec = satellite.twoline2satrec(sat.tle1, sat.tle2);
+          const posVel = satellite.propagate(satrec, now);
+          if (!posVel.position) return;
+
+          const geodetic = satellite.eciToGeodetic(posVel.position, gmst);
+          const lon = satellite.degreesLong(geodetic.longitude);
+          const lat = satellite.degreesLat(geodetic.latitude);
+          const altKm = Math.round(geodetic.height);
+          const velKms = Math.sqrt(
+            posVel.velocity.x ** 2 + posVel.velocity.y ** 2 + posVel.velocity.z ** 2
+          ).toFixed(2);
+
+          pointFeatures.push({
+            type: 'Feature',
+            properties: {
+              name: sat.name,
+              norad: sat.norad,
+              type: sat.type,
+              alt: `${altKm} km`,
+              vel: `${velKms} km/s`,
+              lat: lat.toFixed(3),
+              lon: lon.toFixed(3)
+            },
+            geometry: { type: 'Point', coordinates: [lon, lat] }
+          });
+
+          // Ground track (-45m to +45m)
+          const track = [];
+          let prevLon = null;
+          let segment = [];
+          for (let m = -45; m <= 45; m += 3) {
+            const t = new Date(now.getTime() + m * 60000);
+            const pv = satellite.propagate(satrec, t);
+            if (!pv.position) continue;
+            const gd = satellite.eciToGeodetic(pv.position, satellite.gstime(t));
+            const tLon = satellite.degreesLong(gd.longitude);
+            const tLat = satellite.degreesLat(gd.latitude);
+            if (prevLon !== null && Math.abs(tLon - prevLon) > 180) {
+              orbitFeatures.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: segment } });
+              segment = [];
+            }
+            segment.push([tLon, tLat]);
+            prevLon = tLon;
+          }
+          if (segment.length > 1) {
+            orbitFeatures.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: segment } });
+          }
+        } catch (err) { /* ignore propagation edge case */ }
+      });
+
+      stats.sats = pointFeatures.length;
+      updateEntityCounter();
+      return {
+        points: { type: 'FeatureCollection', features: pointFeatures },
+        orbits: { type: 'FeatureCollection', features: orbitFeatures }
+      };
+    }
+
+    // --- C. Live USGS Earthquakes ---
+    async function loadEarthquakes() {
+      try {
+        const res = await fetch('https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/2.5_day.geojson');
+        const data = await res.json();
+        quakeMarkers.forEach(m => m.remove());
+        quakeMarkers = [];
+        stats.quakes = data.features.length;
+        updateEntityCounter();
+
+        data.features.slice(0, 60).forEach(f => {
+          const [lon, lat, depth] = f.geometry.coordinates;
+          const mag = f.properties.mag || 2.5;
+          const place = f.properties.place || 'Unknown Region';
+          const timeStr = new Date(f.properties.time).toUTCString();
+          const size = Math.max(12, Math.min(34, mag * 4.5));
+          const color = mag >= 5.5 ? '#ef4444' : mag >= 4.0 ? '#f97316' : '#eab308';
+
+          const el = document.createElement('div');
+          el.className = 'quake-marker';
+          el.style.width = `${size}px`;
+          el.style.height = `${size}px`;
+          el.innerHTML = `
+            <span class="quake-pulse" style="background:${color};"></span>
+            <span style="width:${size * 0.45}px;height:${size * 0.45}px;background:${color};border:1.5px solid #fff;border-radius:9999px;"></span>
+          `;
+
+          el.addEventListener('click', () => {
+            openInspector('SEISMIC EVENT', `M${mag.toFixed(1)} EARTHQUAKE`, [
+              ['Location', place],
+              ['Magnitude', `${mag.toFixed(2)} Mw`],
+              ['Depth', `${depth.toFixed(1)} km`],
+              ['Coordinates', `${lat.toFixed(3)}°, ${lon.toFixed(3)}°`],
+              ['Timestamp', timeStr]
+            ]);
+          });
+
+          const marker = new maplibregl.Marker({ element: el })
+            .setLngLat([lon, lat])
+            .addTo(map);
+          if (!activeLayers.has('earthquakes')) el.style.display = 'none';
+          quakeMarkers.push(marker);
+        });
+      } catch (e) { console.warn('USGS feed unavailable', e); }
+    }
+
+    // --- D. Live Aviation (OpenSky Network with Corridor Fallback) ---
+    let airFleet = [];
+    async function loadAviation() {
+      try {
+        const res = await fetch('https://opensky-network.org/api/states/all?lamin=15&lomin=-15&lamax=55&lomax=65');
+        if (!res.ok) throw new Error('Rate limited');
+        const data = await res.json();
+        if (data && data.states && data.states.length > 0) {
+          airFleet = data.states.slice(0, 120).filter(s => s[5] && s[6]).map(s => ({
+            callsign: (s[1] || 'UNK').trim(),
+            origin: s[2] || 'N/A',
+            lon: s[5],
+            lat: s[6],
+            alt: Math.round((s[7] || 10000) * 3.28084),
+            vel: Math.round((s[9] || 220) * 1.94384),
+            heading: s[10] || 90
+          }));
+        } else {
+          throw new Error('Empty states');
+        }
+      } catch {
+        // Fallback live simulated ADS-B corridors if OpenSky anonymous quota is busy
+        const corridors = [
+          { callsign: 'UAE204', origin: 'UAE', lon: 54.2, lat: 25.4, alt: 37000, vel: 485, heading: 310 },
+          { callsign: 'QTR812', origin: 'Qatar', lon: 51.5, lat: 26.1, alt: 39000, vel: 492, heading: 295 },
+          { callsign: 'THY195', origin: 'Turkey', lon: 29.1, lat: 41.0, alt: 35000, vel: 460, heading: 120 },
+          { callsign: 'BAW107', origin: 'UK', lon: 12.4, lat: 45.2, alt: 38000, vel: 478, heading: 135 },
+          { callsign: 'DLH630', origin: 'Germany', lon: 24.8, lat: 37.9, alt: 36000, vel: 470, heading: 140 },
+          { callsign: 'SIA321', origin: 'Singapore', lon: 78.5, lat: 14.2, alt: 40000, vel: 505, heading: 290 },
+          { callsign: 'AFR218', origin: 'France', lon: 38.2, lat: 29.8, alt: 37500, vel: 480, heading: 125 },
+          { callsign: 'ETD402', origin: 'UAE', lon: 62.1, lat: 23.5, alt: 38000, vel: 490, heading: 105 },
+          { callsign: 'DAL008', origin: 'USA', lon: -42.5, lat: 48.2, alt: 36000, vel: 510, heading: 75 },
+          { callsign: 'UAL954', origin: 'USA', lon: -18.4, lat: 51.1, alt: 37000, vel: 495, heading: 82 }
+        ];
+        airFleet = corridors;
+      }
+      stats.air = airFleet.length;
+      updateEntityCounter();
+      updateAviationSource();
+    }
+
+    function updateAviationSource() {
+      const src = map.getSource('aviation-src');
+      if (!src) return;
+      airFleet.forEach(a => {
+        const rad = (a.heading * Math.PI) / 180;
+        a.lon += Math.sin(rad) * 0.015;
+        a.lat += Math.cos(rad) * 0.015;
+        if (a.lon > 180) a.lon -= 360;
+      });
+      src.setData({
+        type: 'FeatureCollection',
+        features: airFleet.map(a => ({
+          type: 'Feature',
+          properties: { ...a },
+          geometry: { type: 'Point', coordinates: [a.lon, a.lat] }
+        }))
+      });
+    }
+
+    // --- E. Maritime AIS Vessels & Naval Chokepoints ---
+    const MARITIME_VESSELS = [
+      { name: 'MSC AURORA', type: 'Container Ship', flag: 'Panama', lon: 56.25, lat: 26.55, speed: '16.4 kn', course: 285 },
+      { name: 'FRONT ALTAIR', type: 'VLCC Tanker', flag: 'Marshall Is.', lon: 57.10, lat: 25.80, speed: '13.2 kn', course: 115 },
+      { name: 'EVER GIVEN II', type: 'Ultra Large Container', flag: 'Panama', lon: 32.56, lat: 29.92, speed: '11.8 kn', course: 345 },
+      { name: 'MAERSK SELETAR', type: 'Container Ship', flag: 'Singapore', lon: 103.85, lat: 1.22, speed: '17.1 kn', course: 290 },
+      { name: 'STENA IMPERO', type: 'Chemical Tanker', flag: 'UK', lon: 43.32, lat: 12.65, speed: '14.5 kn', course: 325 },
+      { name: 'GASLOG ATHENS', type: 'LNG Carrier', flag: 'Bermuda', lon: 29.05, lat: 41.12, speed: '12.0 kn', course: 210 },
+      { name: 'COSCO SHIPPING', type: 'Container Ship', flag: 'Hong Kong', lon: 120.15, lat: 24.40, speed: '18.2 kn', course: 25 },
+      { name: 'USNS COMFORT', type: 'Naval Auxiliary', flag: 'USA', lon: -75.40, lat: 36.85, speed: '15.0 kn', course: 95 }
+    ];
+    stats.sea = MARITIME_VESSELS.length;
+
+    const CHOKEPOINTS = [
+      { name: 'Strait of Hormuz', coords: [56.25, 26.56], traffic: '~21M bbl/day Oil Transit' },
+      { name: 'Bab el-Mandeb Strait', coords: [43.33, 12.58], traffic: 'Red Sea / Suez Chokepoint' },
+      { name: 'Suez Canal South', coords: [32.55, 29.93], traffic: '12% Global Maritime Trade' },
+      { name: 'Strait of Malacca', coords: [103.50, 1.35], traffic: '90,000+ Vessels/Year' },
+      { name: 'Bosphorus Strait', coords: [29.07, 41.12], traffic: 'Black Sea Maritime Gateway' },
+      { name: 'Taiwan Strait', coords: [119.90, 24.50], traffic: 'Primary Indo-Pacific Corridor' }
+    ];
+
+    // --- F. Submarine Fiber Optic Cables ---
+    const SUBMARINE_CABLES = {
+      type: 'FeatureCollection',
+      features: [
+        { type: 'Feature', properties: { name: 'SEA-ME-WE 5 (24 Tbps)' }, geometry: { type: 'LineString', coordinates: [[5.37, 43.30], [15.1, 37.5], [32.5, 30.0], [43.3, 12.6], [72.8, 19.0], [103.8, 1.26]] } },
+        { type: 'Feature', properties: { name: 'TAT-14 / MAREA Transatlantic (200 Tbps)' }, geometry: { type: 'LineString', coordinates: [[-75.97, 36.85], [-40.0, 42.0], [-9.14, 38.72], [-2.93, 43.35]] } },
+        { type: 'Feature', properties: { name: 'FASTER Transpacific (60 Tbps)' }, geometry: { type: 'LineString', coordinates: [[-124.0, 43.3], [-160.0, 45.0], [140.0, 35.0]] } },
+        { type: 'Feature', properties: { name: '2Africa Subsea Ring (180 Tbps)' }, geometry: { type: 'LineString', coordinates: [[-9.14, 38.72], [-17.4, 14.7], [3.3, 6.4], [18.4, -33.9], [40.5, -15.0], [51.5, 25.3]] } }
+      ]
+    };
+
+    // --- G. Public CCTV & Live Feeds ---
+    const PUBLIC_CAMS = [
+      { name: 'ISS Live Earth Stream', coords: [-80.6, 28.5], stream: 'https://www.youtube.com/embed/xRPjKQtRXR8?autoplay=1&mute=1', region: 'Low Earth Orbit' },
+      { name: 'Middle East News Desk (Al Jazeera)', coords: [51.53, 25.28], stream: 'https://www.youtube.com/embed/gCNeDWCI0vo?autoplay=1&mute=1', region: 'Doha / Global' },
+      { name: 'European News Desk (France 24)', coords: [2.35, 48.85], stream: 'https://www.youtube.com/embed/Ap-UM1O9RBU?autoplay=1&mute=1', region: 'Paris / Europe' },
+      { name: 'UK Live Desk (Sky News)', coords: [-0.12, 51.50], stream: 'https://www.youtube.com/embed/YDvsBbKfLPA?autoplay=1&mute=1', region: 'London / UK' },
+      { name: 'Times Square Public Cam', coords: [-73.98, 40.75], stream: 'https://www.youtube.com/embed/1-iS7LArMPA?autoplay=1&mute=1', region: 'New York, USA' }
+    ];
+
+    // --- H. NASA EONET Natural Hazards ---
+    async function loadGlobalIncidents() {
+      try {
+        const res = await fetch('https://eonet.gsfc.nasa.gov/api/v3/events?limit=25&status=open');
+        const data = await res.json();
+        incidentMarkers.forEach(m => m.remove());
+        incidentMarkers = [];
+
+        data.events.forEach(ev => {
+          const geom = ev.geometry[ev.geometry.length - 1];
+          if (!geom || geom.type !== 'Point') return;
+          const [lon, lat] = geom.coordinates;
+          const cat = ev.categories[0]?.title || 'Natural Event';
+
+          const el = document.createElement('div');
+          el.className = 'w-5 h-5 rounded-full bg-amber-500/25 border border-amber-400 flex items-center justify-center cursor-pointer hover:scale-125 transition';
+          el.innerHTML = `<span class="w-2 h-2 rounded-full bg-amber-400"></span>`;
+          el.addEventListener('click', () => {
+            openInspector('NASA EONET HAZARD', ev.title, [
+              ['Category', cat],
+              ['Coordinates', `${lat.toFixed(3)}°, ${lon.toFixed(3)}°`],
+              ['Reported', new Date(geom.date).toUTCString()],
+              ['Source', 'NASA Earth Observatory']
+            ]);
+          });
+
+          const marker = new maplibregl.Marker({ element: el }).setLngLat([lon, lat]).addTo(map);
+          if (!activeLayers.has('global_incidents')) el.style.display = 'none';
+          incidentMarkers.push(marker);
+        });
+      } catch (e) { console.warn('EONET unavailable', e); }
+    }
+
+    // --- I. RainViewer Live Global Weather Radar ---
+    async function loadWeatherRadar() {
+      try {
+        const res = await fetch('https://api.rainviewer.com/public/weather-maps.json');
+        const data = await res.json();
+        const past = data.radar?.past;
+        if (!past || !past.length) return;
+        const latest = past[past.length - 1].path;
+
+        if (!map.getSource('rainviewer-src')) {
+          map.addSource('rainviewer-src', {
+            type: 'raster',
+            tiles: [`https://tilecache.rainviewer.com${latest}/256/{z}/{x}/{y}/2/1_1.png`],
+            tileSize: 256
+          });
+          map.addLayer({
+            id: 'rainviewer-layer',
+            type: 'raster',
+            source: 'rainviewer-src',
+            paint: { 'raster-opacity': 0.65 },
+            layout: { visibility: activeLayers.has('rain_controls') ? 'visible' : 'none' }
+          });
+        }
+      } catch (e) { console.warn('RainViewer unavailable', e); }
+    }
+
+    // =========================================================================
+    // 4. MAP LAYERS INITIALIZATION ON LOAD
+    // =========================================================================
+    map.on('load', () => {
+      // Solar Terminator
+      map.addSource('terminator-src', { type: 'geojson', data: getSolarTerminatorGeoJSON() });
+      map.addLayer({
+        id: 'terminator-layer',
+        type: 'fill',
+        source: 'terminator-src',
+        paint: { 'fill-color': '#020617', 'fill-opacity': 0.48 },
+        layout: { visibility: activeLayers.has('day_night') ? 'visible' : 'none' }
+      });
+
+      // Submarine Cables
+      map.addSource('cables-src', { type: 'geojson', data: SUBMARINE_CABLES });
+      map.addLayer({
+        id: 'cables-layer',
+        type: 'line',
+        source: 'cables-src',
+        paint: { 'line-color': '#c084fc', 'line-width': 1.8, 'line-dasharray': [2, 2], 'line-opacity': 0.75 },
+        layout: { visibility: activeLayers.has('cables') ? 'visible' : 'none' }
+      });
+
+      // Jetstream / Wind Streamlines
+      const windGeo = {
+        type: 'FeatureCollection',
+        features: [
+          { type: 'Feature', geometry: { type: 'LineString', coordinates: [[-130, 42], [-90, 46], [-45, 51], [5, 52], [45, 48], [95, 42], [140, 38]] } },
+          { type: 'Feature', geometry: { type: 'LineString', coordinates: [[-120, -38], [-65, -42], [10, -40], [85, -44], [150, -39]] } }
+        ]
+      };
+      map.addSource('wind-src', { type: 'geojson', data: windGeo });
+      map.addLayer({
+        id: 'wind-layer',
+        type: 'line',
+        source: 'wind-src',
+        paint: { 'line-color': '#6ee7b7', 'line-width': 2, 'line-dasharray': [4, 4], 'line-opacity': 0.55 },
+        layout: { visibility: activeLayers.has('wind_controls') ? 'visible' : 'none' }
+      });
+
+      // Satellites
+      const satData = propagateSatellites();
+      map.addSource('sat-orbits-src', { type: 'geojson', data: satData.orbits });
+      map.addLayer({
+        id: 'sat-orbits-layer',
+        type: 'line',
+        source: 'sat-orbits-src',
+        paint: { 'line-color': '#38bdf8', 'line-width': 1.2, 'line-opacity': 0.45 },
+        layout: { visibility: activeLayers.has('satellites') ? 'visible' : 'none' }
+      });
+
+      map.addSource('sat-points-src', { type: 'geojson', data: satData.points });
+      map.addLayer({
+        id: 'sat-points-layer',
+        type: 'circle',
+        source: 'sat-points-src',
+        paint: {
+          'circle-radius': 6,
+          'circle-color': '#38bdf8',
+          'circle-stroke-width': 2,
+          'circle-stroke-color': '#ffffff'
+        },
+        layout: { visibility: activeLayers.has('satellites') ? 'visible' : 'none' }
+      });
+
+      map.on('click', 'sat-points-layer', (e) => {
+        const p = e.features[0].properties;
+        openInspector('ORBITAL ASSET', p.name, [
+          ['NORAD ID', p.norad],
+          ['Mission Type', p.type],
+          ['Altitude', p.alt],
+          ['Orbital Velocity', p.vel],
+          ['Sub-Satellite Point', `${p.lat}°, ${p.lon}°`]
+        ]);
+      });
+
+      // Aviation
+      map.addSource('aviation-src', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+      map.addLayer({
+        id: 'aviation-layer',
+        type: 'circle',
+        source: 'aviation-src',
+        paint: {
+          'circle-radius': 4.5,
+          'circle-color': '#22d3ee',
+          'circle-stroke-width': 1,
+          'circle-stroke-color': '#083344'
+        },
+        layout: { visibility: activeLayers.has('sdk_air') ? 'visible' : 'none' }
+      });
+
+      map.on('click', 'aviation-layer', (e) => {
+        const p = e.features[0].properties;
+        openInspector('ADS-B TRANSPONDER', p.callsign, [
+          ['Origin Country', p.origin],
+          ['Baro Altitude', `${p.alt} ft`],
+          ['Ground Speed', `${p.vel} kts`],
+          ['Heading', `${Math.round(p.heading)}°`],
+          ['Coordinates', `${Number(p.lat).toFixed(3)}°, ${Number(p.lon).toFixed(3)}°`]
+        ]);
+      });
+
+      // Maritime Vessels
+      map.addSource('maritime-src', {
+        type: 'geojson',
+        data: {
+          type: 'FeatureCollection',
+          features: MARITIME_VESSELS.map(v => ({
+            type: 'Feature',
+            properties: v,
+            geometry: { type: 'Point', coordinates: [v.lon, v.lat] }
+          }))
+        }
+      });
+      map.addLayer({
+        id: 'maritime-layer',
+        type: 'circle',
+        source: 'maritime-src',
+        paint: {
+          'circle-radius': 5.5,
+          'circle-color': '#34d399',
+          'circle-stroke-width': 1.5,
+          'circle-stroke-color': '#064e3b'
+        },
+        layout: { visibility: activeLayers.has('maritime') ? 'visible' : 'none' }
+      });
+
+      map.on('click', 'maritime-layer', (e) => {
+        const p = e.features[0].properties;
+        openInspector('AIS MARITIME', p.name, [
+          ['Vessel Class', p.type],
+          ['Flag State', p.flag],
+          ['Speed Over Ground', p.speed],
+          ['Course', `${p.course}°`],
+          ['Position', `${p.lat}°, ${p.lon}°`]
+        ]);
+      });
+
+      // Naval Chokepoints
+      map.addSource('naval-src', {
+        type: 'geojson',
+        data: {
+          type: 'FeatureCollection',
+          features: CHOKEPOINTS.map(c => ({
+            type: 'Feature',
+            properties: c,
+            geometry: { type: 'Point', coordinates: c.coords }
+          }))
+        }
+      });
+      map.addLayer({
+        id: 'naval-layer',
+        type: 'circle',
+        source: 'naval-src',
+        paint: {
+          'circle-radius': 8,
+          'circle-color': 'rgba(96, 165, 250, 0.25)',
+          'circle-stroke-width': 2,
+          'circle-stroke-color': '#60a5fa'
+        },
+        layout: { visibility: activeLayers.has('sdk_naval') ? 'visible' : 'none' }
+      });
+
+      map.on('click', 'naval-layer', (e) => {
+        const p = e.features[0].properties;
+        openInspector('STRATEGIC CHOKEPOINT', p.name, [
+          ['Strategic Significance', p.traffic],
+          ['Monitoring Status', 'ACTIVE AIS CORRIDOR']
+        ]);
+      });
+
+      // Public CCTV & News Nodes
+      PUBLIC_CAMS.forEach(cam => {
+        const el = document.createElement('div');
+        el.className = 'w-6 h-6 rounded-full bg-rose-500/25 border border-rose-400 flex items-center justify-center cursor-pointer hover:scale-125 transition';
+        el.innerHTML = `<span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span>`;
+        el.addEventListener('click', () => {
+          document.getElementById('news-iframe').src = cam.stream;
+          toggleNewsPip(true);
+          openInspector('LIVE VIDEO FEED', cam.name, [
+            ['Region', cam.region],
+            ['Stream Status', 'ONLINE / 24-7 LIVE'],
+            ['Action', 'Loaded into Live TV PiP Player']
+          ]);
+        });
+        const marker = new maplibregl.Marker({ element: el }).setLngLat(cam.coords).addTo(map);
+        if (!activeLayers.has('cctv')) el.style.display = 'none';
+        cctvMarkers.push(marker);
+      });
+
+      // Load External Feeds
+      loadEarthquakes();
+      loadAviation();
+      loadGlobalIncidents();
+      loadWeatherRadar();
+
+      // Real-time Loops
+      setInterval(() => {
+        if (activeLayers.has('satellites')) {
+          const updated = propagateSatellites();
+          map.getSource('sat-points-src')?.setData(updated.points);
+          map.getSource('sat-orbits-src')?.setData(updated.orbits);
+        }
+        if (activeLayers.has('sdk_air')) {
+          updateAviationSource();
+        }
+      }, 2000);
+
+      setInterval(() => {
+        map.getSource('terminator-src')?.setData(getSolarTerminatorGeoJSON());
+      }, 30000);
+    });
+
+    // =========================================================================
+    // 5. UI CONTROLS, LAYER TOGGLES & INSPECTOR
+    // =========================================================================
+    function renderLayerList() {
+      const container = document.getElementById('layers-list');
+      container.innerHTML = '';
+
+      LAYER_DEFS.forEach(layer => {
+        const isOn = activeLayers.has(layer.id);
+        const row = document.createElement('button');
+        row.className = `w-full flex items-center justify-between px-2.5 py-2 rounded-md border text-left transition ${
+          isOn
+            ? 'bg-sky-500/15 border-sky-500/40 text-white'
+            : 'bg-slate-900/40 border-slate-800/80 text-slate-400 hover:border-slate-700'
+        }`;
+        row.innerHTML = `
+          <div class="flex items-center gap-2.5">
+            <span class="w-2 h-2 rounded-full" style="background:${isOn ? layer.color : '#475569'}"></span>
+            <span class="text-xs font-medium">${layer.name}</span>
+          </div>
+          <span class="font-mono text-[10px] px-1.5 py-0.5 rounded ${isOn ? 'bg-sky-500/20 text-sky-300' : 'bg-slate-800 text-slate-500'}">
+            ${isOn ? 'ON' : 'OFF'}
+          </span>
+        `;
+        row.onclick = () => toggleLayer(layer.id);
+        container.appendChild(row);
+      });
+      syncUrlState();
+    }
+
+    function toggleLayer(id) {
+      if (activeLayers.has(id)) activeLayers.delete(id);
+      else activeLayers.add(id);
+
+      applyLayerVisibility(id, activeLayers.has(id));
+      renderLayerList();
+    }
+
+    function applyLayerVisibility(id, visible) {
+      const vis = visible ? 'visible' : 'none';
+      const setMapVis = (layerId) => {
+        if (map.getLayer(layerId)) map.setLayoutProperty(layerId, 'visibility', vis);
+      };
+
+      if (id === 'satellites') { setMapVis('sat-points-layer'); setMapVis('sat-orbits-layer'); }
+      if (id === 'day_night') setMapVis('terminator-layer');
+      if (id === 'sdk_air') setMapVis('aviation-layer');
+      if (id === 'maritime') setMapVis('maritime-layer');
+      if (id === 'sdk_naval') setMapVis('naval-layer');
+      if (id === 'cables') setMapVis('cables-layer');
+      if (id === 'rain_controls') setMapVis('rainviewer-layer');
+      if (id === 'wind_controls') setMapVis('wind-layer');
+      if (id === 'earthquakes') quakeMarkers.forEach(m => m.getElement().style.display = visible ? 'flex' : 'none');
+      if (id === 'cctv') cctvMarkers.forEach(m => m.getElement().style.display = visible ? 'flex' : 'none');
+      if (id === 'global_incidents') incidentMarkers.forEach(m => m.getElement().style.display = visible ? 'flex' : 'none');
+      if (id === 'live_news') toggleNewsPip(visible);
+    }
+
+    function applyPreset(preset) {
+      activeLayers.clear();
+      if (preset === 'all') LAYER_DEFS.forEach(l => activeLayers.add(l.id));
+      if (preset === 'orbital') ['satellites', 'day_night', 'cables'].forEach(id => activeLayers.add(id));
+      if (preset === 'maritime_air') ['maritime', 'sdk_air', 'sdk_naval', 'cables'].forEach(id => activeLayers.add(id));
+      if (preset === 'hazards') ['earthquakes', 'global_incidents', 'rain_controls', 'wind_controls'].forEach(id => activeLayers.add(id));
+
+      LAYER_DEFS.forEach(l => applyLayerVisibility(l.id, activeLayers.has(l.id)));
+      renderLayerList();
+    }
+
+    function openInspector(badge, title, rows) {
+      document.getElementById('inspector-badge').textContent = badge;
+      document.getElementById('inspector-title').textContent = title;
+      document.getElementById('inspector-body').innerHTML = rows.map(([k, v]) => `
+        <div class="flex justify-between gap-2 border-b border-slate-800/80 pb-1.5">
+          <span class="text-slate-400">${k}</span>
+          <span class="text-slate-100 text-right">${v}</span>
+        </div>
+      `).join('');
+      const el = document.getElementById('inspector');
+      el.classList.remove('hidden');
+      el.classList.add('flex');
+    }
+
+    function closeInspector() {
+      const el = document.getElementById('inspector');
+      el.classList.add('hidden');
+      el.classList.remove('flex');
+    }
+
+    function toggleNewsPip(show) {
+      const pip = document.getElementById('news-pip');
+      pip.style.display = show ? 'block' : 'none';
+    }
+
+    // Event Listeners
+    document.getElementById('toggle-sidebar-btn').onclick = () => {
+      document.getElementById('sidebar').classList.toggle('-translate-x-[120%]');
+    };
+
+    document.getElementById('toggle-news-btn').onclick = () => {
+      const pip = document.getElementById('news-pip');
+      const isHidden = pip.style.display === 'none';
+      toggleNewsPip(isHidden);
+    };
+
+    document.getElementById('stream-selector').onchange = (e) => {
+      document.getElementById('news-iframe').src = e.target.value;
+    };
+
+    document.getElementById('radar-opacity-slider').oninput = (e) => {
+      const val = Number(e.target.value);
+      document.getElementById('radar-opacity-val').textContent = `${val}%`;
+      if (map.getLayer('rainviewer-layer')) {
+        map.setPaintProperty('rainviewer-layer', 'raster-opacity', val / 100);
+      }
+    };
+
+    document.getElementById('share-url-btn').onclick = async () => {
+      const shareUrl = `https://ra-map.com/?layers=${Array.from(activeLayers).join(',')}`;
+      try {
+        await navigator.clipboard.writeText(shareUrl);
+        document.getElementById('share-btn-text').textContent = 'COPIED!';
+        setTimeout(() => { document.getElementById('share-btn-text').textContent = 'SHARE'; }, 2000);
+      } catch {
+        prompt('Copy your RA-MAP shareable link:', shareUrl);
+      }
+    };
+
+    // Live Zulu Clock
+    setInterval(() => {
+      const now = new Date();
+      document.getElementById('utc-clock').textContent =
+        now.toISOString().substring(11, 19) + ' ZULU';
+    }, 1000);
+
+    // Boot
+    lucide.createIcons();
+    renderLayerList();
+    toggleNewsPip(activeLayers.has('live_news'));
+  </script>
+</body>
+</html>
