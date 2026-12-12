@@ -268,28 +268,12 @@
     .feed-label { color: #e2e8f0; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .feed-meta { font-size: 10px; color: #86efac; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
 
-    .stack-tabs { display: flex; gap: 4px; margin-bottom: 6px; flex-wrap: wrap; }
-    .stack-tab { padding: 4px 8px; font-size: 10px; }
-    pre.stack-code {
-      background: var(--panel-strong);
-      border: 1px solid rgba(148, 163, 184, 0.2);
-      border-radius: 8px;
-      padding: 8px;
-      font-size: 10px;
-      line-height: 1.42;
-      color: #cbd5e1;
-      overflow-x: auto;
-      max-height: 165px;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      white-space: pre;
-    }
-
     #inspector-card {
       position: fixed;
       right: 14px;
       bottom: 46px;
       z-index: 12;
-      width: 344px;
+      width: min(344px, calc(100vw - 28px));
       background: var(--panel);
       border: 1px solid var(--border);
       border-radius: 14px;
@@ -311,14 +295,16 @@
     .inspector-stage {
       position: relative;
       width: 100%;
-      height: 124px;
+      height: auto;
+      min-height: 124px;
+      aspect-ratio: 16 / 9;
       border-radius: 8px;
       overflow: hidden;
       background: #020813;
       border: 1px solid rgba(56, 189, 248, 0.24);
       margin-bottom: 8px;
     }
-    .inspector-stage canvas { width: 100%; height: 100%; display: block; }
+    .inspector-stage iframe { width: 100%; height: 100%; display: block; border: 0; }
     .live-pill {
       position: absolute;
       top: 7px;
@@ -403,7 +389,6 @@
       <select id="basemap-select" aria-label="Free Vector and Raster Basemap Style">
         <option value="openfreemap_liberty" selected>OpenFreeMap Liberty (Free Vector)</option>
         <option value="openfreemap_positron">OpenFreeMap Positron (Light Vector)</option>
-        <option value="carto_dark">CARTO Dark Matter (Free Raster)</option>
         <option value="esri_satellite">Esri World Imagery (Free Satellite)</option>
       </select>
     </div>
@@ -433,19 +418,9 @@
       <div id="news-items"></div>
     </div>
 
-    <div class="section-box">
-      <div class="section-title"><span>MULTI-LANGUAGE STACK INTEGRATION</span></div>
-      <div class="stack-tabs">
-        <button class="stack-tab active-btn" data-lang="js" type="button">JS / MapLibre</button>
-        <button class="stack-tab" data-lang="python" type="button">Python</button>
-        <button class="stack-tab" data-lang="java" type="button">Java</button>
-        <button class="stack-tab" data-lang="cpp" type="button">C++</button>
-      </div>
-      <pre id="stack-code-view" class="stack-code"></pre>
-    </div>
   </aside>
 
-  <div id="inspector-card">
+  <div id="inspector-card" class="open">
     <div class="inspector-top">
       <div>
         <div id="inspector-title">TELEMETRY INSPECTOR</div>
@@ -454,13 +429,13 @@
       <button id="btn-close-inspector" type="button">✕</button>
     </div>
     <div class="inspector-stage">
-      <canvas id="live-player-canvas" width="320" height="124"></canvas>
-      <span id="live-badge" class="live-pill">● LIVE STREAM</span>
+      <iframe id="live-player-frame" title="NASA live video feed" allow="autoplay; encrypted-media; picture-in-picture; web-share" allowfullscreen></iframe>
+      <span id="live-badge" class="live-pill">● NASA LIVE VIDEO</span>
     </div>
     <div class="inspector-footer">
       <button id="btn-play-toggle" class="active-btn" type="button">⏸ Pause</button>
       <span id="inspector-detail" style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Ready</span>
-      <a id="inspector-url" class="inspector-link" href="https://earthquake.usgs.gov/earthquakes/map/" target="_blank" rel="noopener noreferrer">Source ↗</a>
+      <a id="inspector-url" class="inspector-link" href="https://www.youtube.com/@NASA/live" target="_blank" rel="noopener noreferrer">Video source ↗</a>
     </div>
     <div id="cam-shortcuts" class="cam-list"></div>
   </div>
@@ -469,18 +444,6 @@
     const BASEMAP_STYLES = {
       openfreemap_liberty: 'https://tiles.openfreemap.org/styles/liberty',
       openfreemap_positron: 'https://tiles.openfreemap.org/styles/positron',
-      carto_dark: {
-        version: 8,
-        sources: {
-          carto: {
-            type: 'raster',
-            tiles: ['https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png', 'https://b.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png'],
-            tileSize: 256,
-            attribution: '&copy; OpenStreetMap &copy; CARTO'
-          }
-        },
-        layers: [{ id: 'carto-dark-layer', type: 'raster', source: 'carto' }]
-      },
       esri_satellite: {
         version: 8,
         sources: {
@@ -512,51 +475,6 @@
       { key: 'rain_controls', label: 'Rain Radar Controls', color: '#60a5fa' }
     ];
 
-    const STACK_SNIPPETS = {
-      js: `// MapLibre GL JS + Free Vector Tiles + USGS GeoJSON + SGP4
-const map = new maplibregl.Map({
-  container: 'map',
-  style: 'https://tiles.openfreemap.org/styles/liberty',
-  center: [28.98, 41.01], zoom: 2.2, pitch: 45
-});
-const eqGeoJson = await fetch('https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_day.geojson').then(r => r.json());
-map.getSource('earthquakes')?.setData(eqGeoJson);`,
-      python: `# Python: GeoJSON Feature Normalizer & FreeDNS Updater
-import json, urllib.request
-
-def normalize_usgs(url: str) -> dict:
-    raw = json.loads(urllib.request.urlopen(url, timeout=10).read())
-    features = []
-    for f in raw.get("features", []):
-        coords = f["geometry"]["coordinates"]
-        features.append({
-            "type": "Feature",
-            "geometry": {"type": "Point", "coordinates": [coords[0], coords[1]]},
-            "properties": {"title": f["properties"]["title"], "mag": f["properties"]["mag"]}
-        })
-    return {"type": "FeatureCollection", "features": features}`,
-      java: `// Java: Telemetry Feed Ingestion & Health Check
-import java.net.URI;
-import java.net.http.*;
-
-public class TelemetryIngestor {
-  private final HttpClient client = HttpClient.newHttpClient();
-  public HttpResponse<String> getJson(String url) throws Exception {
-    HttpRequest req = HttpRequest.newBuilder(URI.create(url)).GET().build();
-    return client.send(req, HttpResponse.BodyHandlers.ofString());
-  }
-}`,
-      cpp: `// C++: Haversine Distance & Great-Circle Bearing Utility
-#include <cmath>
-double haversineKm(double lat1, double lon1, double lat2, double lon2) {
-  constexpr double R = 6371.0, kRad = 3.14159265358979323846 / 180.0;
-  double dLat = (lat2 - lat1) * kRad, dLon = (lon2 - lon1) * kRad;
-  double a = std::sin(dLat / 2) * std::sin(dLat / 2) +
-             std::cos(lat1 * kRad) * std::cos(lat2 * kRad) * std::sin(dLon / 2) * std::sin(dLon / 2);
-  return 2.0 * R * std::atan2(std::sqrt(a), std::sqrt(1.0 - a));
-}`
-    };
-
     const VALID_KEYS = new Set(LAYER_DEFS.map(d => d.key));
     const layerState = Object.fromEntries(LAYER_DEFS.map(d => [d.key, false]));
 
@@ -565,18 +483,16 @@ double haversineKm(double lat1, double lon1, double lat2, double lon2) {
     let windThresholdKt = 15;
     let rainOpacity = 0.65;
     let streamPlaying = true;
-    let streamFrame = 0;
     let liveApisOk = 0;
 
-    let selectedItem = {
-      title: 'Bosphorus Bridge Node #01',
-      meta: '41.008° N, 28.978° E · CCTV Nodes',
-      detail: 'Istanbul Strait situational node · Active',
-      url: 'https://www.windy.com/webcams',
-      lon: 28.9784,
-      lat: 41.0082,
-      color: '#fb923c'
-    };
+    const liveVideoUrl = new URL('https://www.youtube.com/embed/live_stream');
+    liveVideoUrl.searchParams.set('channel', 'UCLA_DiR1FfKNvjuUpBHmylQ');
+    liveVideoUrl.searchParams.set('autoplay', '1');
+    liveVideoUrl.searchParams.set('mute', '1');
+    liveVideoUrl.searchParams.set('enablejsapi', '1');
+    liveVideoUrl.searchParams.set('playsinline', '1');
+    liveVideoUrl.searchParams.set('origin', window.location.origin);
+    document.getElementById('live-player-frame').src = liveVideoUrl.toString();
 
     const TRACKS = {
       maritime: [
@@ -666,7 +582,8 @@ double haversineKm(double lat1, double lon1, double lat2, double lon2) {
       center: [28.98, 41.01],
       zoom: 1.8,
       pitch: 45,
-      bearing: 0
+      bearing: 0,
+      projection: 'globe'
     });
 
     map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right');
@@ -832,32 +749,26 @@ double haversineKm(double lat1, double lon1, double lat2, double lon2) {
     }
 
     function openInspector(item) {
-      selectedItem = {
-        title: item.title,
-        meta: `${item.lat.toFixed(3)}°, ${item.lon.toFixed(3)}° · ${item.layerLabel}`,
-        detail: item.detail,
-        url: item.url,
-        lon: item.lon,
-        lat: item.lat,
-        color: item.color || '#38bdf8'
-      };
       streamPlaying = true;
       syncStreamUi();
       document.getElementById('inspector-card').classList.add('open');
-      document.getElementById('inspector-title').textContent = selectedItem.title;
-      document.getElementById('inspector-meta').textContent = selectedItem.meta;
-      document.getElementById('inspector-detail').textContent = selectedItem.detail;
-      document.getElementById('inspector-url').href = selectedItem.url;
+      document.getElementById('inspector-title').textContent = item.title;
+      document.getElementById('inspector-meta').textContent = `${item.lat.toFixed(3)}°, ${item.lon.toFixed(3)}° · ${item.layerLabel}`;
+      document.getElementById('inspector-detail').textContent = item.detail;
       map.easeTo({ center: [item.lon, item.lat], zoom: Math.max(map.getZoom(), 5.5), duration: 700 });
     }
 
     function syncStreamUi() {
       const btn = document.getElementById('btn-play-toggle');
       const badge = document.getElementById('live-badge');
+      document.getElementById('live-player-frame').contentWindow?.postMessage(
+        JSON.stringify({ event: 'command', func: streamPlaying ? 'playVideo' : 'pauseVideo', args: [] }),
+        'https://www.youtube.com'
+      );
       if (streamPlaying) {
         btn.textContent = '⏸ Pause';
         btn.classList.add('active-btn');
-        badge.textContent = '● LIVE STREAM';
+        badge.textContent = '● NASA LIVE VIDEO';
         badge.style.background = 'rgba(239, 68, 68, 0.9)';
       } else {
         btn.textContent = '▶ Resume';
@@ -1094,40 +1005,6 @@ double haversineKm(double lat1, double lon1, double lat2, double lon2) {
       syncDataSources();
     }
 
-    const pCanvas = document.getElementById('live-player-canvas');
-    const pctx = pCanvas.getContext('2d');
-
-    function drawInspectorCanvas() {
-      const w = pCanvas.width;
-      const h = pCanvas.height;
-      pctx.fillStyle = '#040c1a';
-      pctx.fillRect(0, 0, w, h);
-
-      const shift = streamPlaying ? streamFrame * 1.5 : 0;
-      pctx.strokeStyle = 'rgba(56, 189, 248, 0.16)';
-      pctx.lineWidth = 1;
-      for (let x = 0; x < w; x += 26) {
-        const gx = ((x + shift * 0.5) % w + w) % w;
-        pctx.beginPath(); pctx.moveTo(gx, 0); pctx.lineTo(gx, h); pctx.stroke();
-      }
-      for (let y = 0; y < h; y += 24) {
-        pctx.beginPath(); pctx.moveTo(0, y); pctx.lineTo(w, y); pctx.stroke();
-      }
-
-      pctx.strokeStyle = selectedItem.color || '#38bdf8';
-      pctx.lineWidth = 2;
-      pctx.beginPath();
-      for (let x = 0; x <= w; x += 6) {
-        const y = h * 0.58 + Math.sin((x + shift * 2.2) * 0.04) * 11;
-        if (x === 0) pctx.moveTo(x, y); else pctx.lineTo(x, y);
-      }
-      pctx.stroke();
-
-      pctx.fillStyle = '#e2e8f0';
-      pctx.font = '600 10px ui-monospace, SFMono-Regular, Menlo, monospace';
-      pctx.fillText(`${selectedItem.lat.toFixed(2)}°, ${selectedItem.lon.toFixed(2)}° · ${new Date().toISOString().slice(11, 19)} UTC`, 8, h - 8);
-    }
-
     function stepMobileTracks() {
       const keys = ['maritime', 'satellites', 'sdk_sea', 'sdk_air', 'sdk_naval'];
       for (const k of keys) {
@@ -1147,18 +1024,6 @@ double haversineKm(double lat1, double lon1, double lat2, double lon2) {
         }
       }
       syncDataSources();
-    }
-
-    function setupStackTabs() {
-      const view = document.getElementById('stack-code-view');
-      view.textContent = STACK_SNIPPETS.js;
-      document.querySelectorAll('.stack-tab').forEach(btn => {
-        btn.addEventListener('click', () => {
-          document.querySelectorAll('.stack-tab').forEach(b => b.classList.remove('active-btn'));
-          btn.classList.add('active-btn');
-          view.textContent = STACK_SNIPPETS[btn.getAttribute('data-lang')] || STACK_SNIPPETS.js;
-        });
-      });
     }
 
     map.on('load', () => {
@@ -1251,7 +1116,6 @@ double haversineKm(double lat1, double lon1, double lat2, double lon2) {
     });
 
     buildLayerControls();
-    setupStackTabs();
     renderFeedDigest();
     renderQuickNodes();
     updateHudMetrics();
@@ -1259,12 +1123,6 @@ double haversineKm(double lat1, double lon1, double lat2, double lon2) {
     setInterval(stepMobileTracks, 1200);
     setInterval(fetchLiveTelemetry, 60000);
 
-    function frameLoop() {
-      if (streamPlaying) streamFrame += 1;
-      drawInspectorCanvas();
-      requestAnimationFrame(frameLoop);
-    }
-    requestAnimationFrame(frameLoop);
   </script>
 </body>
 </html>
